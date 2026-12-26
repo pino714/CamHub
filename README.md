@@ -120,17 +120,18 @@ export ANDROID_HOME=/path/to/Android/Sdk
 通用参数已内建在 `server/Dockerfile` 的默认环境变量中，正常部署**不需要**在 Compose 或 Unraid 里逐项配置：
 
 - 数据目录 `/config`、录像目录 `/recordings`
-- 录像每 5 分钟一段，默认容量上限 200 GB
+- 录像每 5 分钟一段（容量上限默认 200 GB，可在 Compose 中通过 `RECORDINGS_LIMIT_GB` 调整）
 - 实时预览、移动侦测、低清预览帧等默认参数
 - 默认时区 `Asia/Shanghai`
 
-日常设置（录像容量上限、移动侦测、通知类型/敏感度、权限与账户等）直接在 Web 页面「设置」中修改。
+移动侦测、通知类型/敏感度、权限与账户等日常设置直接在 Web 页面「设置」中修改；录像容量上限也可在 Web 设置页临时调整，但推荐直接在 Compose 环境变量中固定。
 
 通常只需要按需关注以下环境变量：
 
 | 环境变量 | 默认值 | 什么时候需要改 |
 | --- | --- | --- |
 | `TZ` | `Asia/Shanghai` | 服务器不在中国时区时修改 |
+| `RECORDINGS_LIMIT_GB` | `200` | 录像总容量上限（GB），超出后自动清理最旧录像；`0` 表示不限制 |
 | `WEB_USER` / `WEB_PASS` | 未启用 | 可选：在登录页之外再加一层 HTTP Basic 认证（两项同时设置才生效） |
 | `COOKIE_SECURE` | `0` | 通过 HTTPS 反向代理访问时设为 `1` |
 | `TRUSTED_PROXIES` | 空 | 通过反向代理访问时填写代理 IP |

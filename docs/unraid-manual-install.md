@@ -73,6 +73,7 @@ docker images | grep camhub
 | Name | Key | Value |
 | --- | --- | --- |
 | TZ | `TZ` | `Asia/Shanghai` |
+| Record Limit | `RECORDINGS_LIMIT_GB` | 录像容量上限（GB），一般填 `200` 或按硬盘空间调整；填 `0` 表示不限制 |
 
 可选（只有需要通过额外密码保护 Web 时才加）：
 
@@ -81,7 +82,8 @@ docker images | grep camhub
 | `WEB_USER` | 自定义用户名，例如 `admin` |
 | `WEB_PASS` | 自定义强密码 |
 
-> 不需要添加 `CONFIG_DIR`、`RECORDINGS_DIR`、`SEGMENT_SECONDS`、`LIVE_*` 等变量，它们已内建在镜像中。
+> `CONFIG_DIR`、`RECORDINGS_DIR`、`SEGMENT_SECONDS`、`LIVE_*` 等变量已内建在镜像中，不需要添加；只有 `RECORDINGS_LIMIT_GB` 建议在 Unraid 中单独明确设置。
+>
 > 如果 **Network Type** 选择 `Bridge` 而不是 `Host`，需要额外添加端口映射：Host Port `5050` → Container Port `5050`，Protocol `TCP`，并建议手动填写摄像头 IP。
 
 ### 添加端口（仅 Bridge 网络需要）

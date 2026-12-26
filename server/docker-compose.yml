@@ -19,8 +19,10 @@ services:
     #   - "5050:5050"
 
     environment:
-      # 唯一常用的时区配置；其余通用参数已内建在 Dockerfile 中
+      # 时区
       TZ: ${TZ:-Asia/Shanghai}
+      # 录像总容量上限（GB），超出后自动删除最旧录像；填 0 表示不限制
+      RECORDINGS_LIMIT_GB: ${RECORDINGS_LIMIT_GB:-200}
       # 可选：额外一层 HTTP Basic 访问保护（两项同时设置才生效）
       # WEB_USER: admin
       # WEB_PASS: change-me
