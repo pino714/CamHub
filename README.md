@@ -1,0 +1,163 @@
+# CamHub
+
+CamHub 是一套自托管的局域网摄像头集中管理系统：**服务端**负责接入 RTSP / ONVIF 摄像头、持续录像、移动侦测、加密存储与 Web 管理；**Android 客户端**负责随时查看实时画面、回放录像、接收通知。
+
+> 适合家庭、工作室、小微场所等自建监控场景；不依赖第三方云服务，数据和录像都保存在你自己的服务器上。
+
+## 功能概览
+
+| 模块 | 能力 |
+| --- | --- |
+| 实时预览 | Web 与 App 实时画面，自动九宫格预览墙、清晰度切换、单画面遮罩、全屏预览 |
+| 录像回放 | 按摄像头 / 日期查看，24 小时时间轴缩放与跳转、指定时刻跳转、自动连播、0.5×–2.0× 倍速、片段省略与导出、下载 |
+| 云台控制 | ONVIF PTZ 方向、停止、变焦、预置位，全屏面板操作 |
+| 移动侦测 | 基于子码流帧差检测，支持灵敏度、区域/时段、触发录像标记与事件记录 |
+| 通知推送 | 通过 Android App 通知栏接收移动侦测、离线/恢复、空间不足等提醒；点击移动侦测通知直达对应画面 |
+| 多账户与权限 | 管理员 / 普通用户、按摄像头分配权限（实时预览、录像回放、云台） |
+| 安全 | 录像 AES 加密、录放密码、应用锁与指纹/面容解锁、会话管理、审计日志、异常告警 |
+| 声音 | Web / App 实时收听；回放支持声音开关 |
+| 设备接入 | 支持 TP-Link 及通用 RTSP / ONVIF 摄像头，支持主/子码流与自定义 ONVIF 地址 |
+| 设置 | Web 设置页与 App 内置设置页：通知类型/敏感度、免打扰、账户与密码管理等 |
+
+## 项目结构
+
+```
+CamHub/
+├── server/                 # 服务端（Python / FastAPI）
+│   ├── app/                # 后端代码与单页 Web 前端
+│   ├── requirements.txt
+│   ├── Dockerfile
+│   ├── docker-compose.yml
+│   └── .dockerignore
+├── android/                # Android 客户端（Java）
+│   ├── app/src/main/java/com/camhub/app/
+│   ├── app/src/main/res/
+│   ├── build.gradle
+│   ├── settings.gradle
+│   └── gradlew
+├── .gitignore
+└── README.md
+```
+
+## 环境要求
+
+- 服务端：Docker（推荐）或 Python 3.10+、ffmpeg / ffprobe
+- 摄像头：RTSP 或 ONVIF（不同品牌兼容性见下文）
+- Android 客户端：Android 7.0（API 24）及以上
+- 手机与服务端需网络互通（同一局域网，或通过 VPN / 反向代理访问）
+
+## 快速开始（服务端）
+
+### 方式一：Docker Compose（推荐）
+
+```bash
+cd server
+docker compose up -d --build
+```
+
+访问 `http://<服务器IP>:5050`。
+
+默认数据目录：
+
+| 容器路径 | 用途 | 建议宿主机挂载 |
+| --- | --- | --- |
+| `/config` | 数据库 `camhub.db`、录像密钥 `recording.key`、日志、预览与快照 | `./config` |
+| `/recordings` | 加密录像文件 | `./recordings` |
+
+> `network_mode: host` 便于 ONVIF 设备扫描与组播。如果不使用 host 网络，请删除 `network_mode` 并启用 `ports: "5050:5050"`，扫描时手动填写摄像头 IP。  
+> 首次启动后，请在 Web 页面内网设置管理员密码；`recording.key` 用于解密录像，**请与录像文件一起备份，丢失后旧录像将无法解密**。
+
+### 方式二：直接运行
+
+```bash
+cd server
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+# 需系统已安装 ffmpeg / ffprobe
+
+export CONFIG_DIR=$PWD/config
+export RECORDINGS_DIR=$PWD/recordings
+uvicorn app.main:app --host 0.0.0.0 --port 5050
+```
+
+### 添加摄像头
+
+1. 打开 Web 端，登录后进入「摄像头管理」，点击「扫描」或手动添加。
+2. 填写名称、主码流 RTSP 地址（以及可选的子码流地址、ONVIF 地址）和摄像头账号密码。
+3. 保存后服务端会为每路摄像头启动录像与移动侦测进程。
+
+## 构建 Android 客户端
+
+环境：JDK 17、Android SDK（platform 33、build-tools 34.0.0）、Android Studio 或 Gradle 8.5。
+
+```bash
+# 方式一：Android Studio 打开 android/ 目录，等待同步后运行
+# 方式二：命令行
+cd android
+echo "sdk.dir=/path/to/Android/Sdk" > local.properties
+export JAVA_HOME=/path/to/jdk-17
+export ANDROID_HOME=/path/to/Android/Sdk
+./gradlew :app:assembleDebug
+```
+
+产物：`android/app/build/outputs/apk/debug/app-debug.apk`。`local.properties` 已被 `.gitignore` 排除，请勿提交。  
+更多客户端说明见 [`android/README.md`](android/README.md)。
+
+## 配置项（服务端）
+
+| 环境变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `CONFIG_DIR` | `/config` | 配置与运行数据目录（数据库、密钥、日志、预览、快照） |
+| `RECORDINGS_DIR` | `/recordings` | 录像存储目录 |
+| `SEGMENT_SECONDS` | `300` | 单个录像分片时长（秒） |
+| `RECORDINGS_LIMIT_GB` | `200` | 录像总容量上限，超出后自动清理最旧文件 |
+| `WEB_USER` / `WEB_PASS` | 空 | 可选的额外 HTTP Basic 访问保护（同时设置才生效） |
+| `COOKIE_SECURE` | 空 | 通过 HTTPS 反向代理访问时设为 `1` |
+| `TRUSTED_PROXIES` | 空 | 信任的反向代理地址（获取真实客户端 IP） |
+| `LIVE_SOURCE` | `main` | 实时预览取流来源：`main` 主码流 / `sub` 子码流 |
+| `LIVE_FMP4` | 启用 | 使用 fMP4 + MSE 低延迟实时流 |
+| `LIVE_FMP4_FPS` / `LIVE_FMP4_HEIGHT` / `LIVE_FMP4_CRF` | 内置默认 | fMP4 转码帧率 / 高度 / 质量（CRF 越小越清晰） |
+| `LIVE_FPS` / `LIVE_WIDTH` / `LIVE_JPEG_QUALITY` | 内置默认 | MJPEG 兼容流的帧率 / 宽度 / JPEG 质量 |
+| `MOTION_CAPTURE_FPS` | 内置默认 | 移动侦测抓帧频率 |
+| `LOW_FRAME_WIDTH` / `LOW_FRAME_QUALITY` | 内置默认 | 低清预览帧宽度 / 质量 |
+| `CAMHUB_TZ_OFFSET` | `8` | 时间轴偏移（小时） |
+
+## 摄像头兼容性说明
+
+- **TP-Link**：支持主码流（如 `stream1`）与子码流（`stream2`）；ONVIF 地址可填写 `IP:端口` 或完整 `http://.../onvif/device_service`。
+- **通用 RTSP / ONVIF**：满足标准 RTSP 取流即可接入预览与录像；云台、事件等能力取决于摄像头 ONVIF 实现。ONVIF 云台优先使用自定义 ONVIF 地址，失败回退默认端口（80 / 2020）；Media1 取流失败时自动回退 Media2。
+- **声音**：实时收听依赖摄像头 RTSP 包含音轨；不支持音频输出的摄像头无法对讲或收听。
+- **双向对讲**：当前未实现（不同品牌摄像头音频回传协议差异较大，常见机型不开放标准 ONVIF 音频输出）。
+- **其他品牌**：海康、大华、宇视等支持标准 RTSP / ONVIF 的机型通常可接入，具体以实测为准；私有协议或云端 SDK 才开放的功能不在支持范围内。
+
+## 安全与隐私建议
+
+- 部署在内网，不建议直接将 `5050` 端口暴露到公网；远程访问请使用 VPN、WireGuard / Tailscale 或带 HTTPS 的反向代理。
+- 请勿使用演示地址、弱密码或默认密码；首次登录后立即为管理员设置强密码。
+- 定期备份 `/config/camhub.db` 与 `/config/recording.key`（两者缺一不可恢复）。
+- 公开仓库不包含任何真实摄像头地址、账号密码、数据库、录像、日志或密钥；提交前请检查 `git status`，避免把个人凭据与运行数据带入版本库。
+- 移动侦测通过 App 轮询服务端通知接口实现，不依赖第三方推送服务；如需公网推送，请自行通过反向代理 / VPN 访问服务端。
+
+## 故障排查
+
+| 现象 | 可能原因与处理 |
+| --- | --- |
+| 页面打不开 | 检查容器是否运行（`docker compose ps`）、端口 5050 是否被占用、防火墙是否放行 |
+| 扫描不到 ONVIF 设备 | 确认使用 `network_mode: host`；或手动填写摄像头 IP 与 ONVIF 端口 |
+| 录像无法拖动 | 旧版录像需在服务端重封装：`python -m app.remux --help` |
+| 实时预览黑屏 | 检查 RTSP 地址与账号密码、摄像头编码格式（建议 H.264）、ffmpeg 是否正常 |
+| 移动端收不到通知 | 在 App 设置中开启通知权限与「APP 通知」，并确认系统未限制后台运行 |
+| 更换服务器后旧录像打不开 | 确认已迁移 `recording.key` 与 `camhub.db` |
+| 中文路径 / 时区异常 | 检查 `TZ` 与 `CAMHUB_TZ_OFFSET` 设置 |
+
+## 参与贡献
+
+欢迎提交 Issue 与 Pull Request。提交前请：
+
+1. 不要提交任何真实 IP、账号密码、Token、摄像头名称、录像或数据库文件；
+2. 服务端改动请通过 `python3 -m py_compile app/*.py` 与基本功能验证；
+3. Android 改动请附构建说明与测试机型。
+
+## 许可证
+
+本项目基于 [MIT License](LICENSE) 开源。

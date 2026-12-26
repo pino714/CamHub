@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg">#11151C</color>
+    <color name="panel">#1A2029</color>
+    <color name="panel2">#222A36</color>
+    <color name="panel3">#2B3442</color>
+    <color name="border">#2E3947</color>
+    <color name="text">#E6EDF3</color>
+    <color name="muted">#8B98A8</color>
+    <color name="accent">#F5A623</color>
+    <color name="accent_dark">#1A1A1A</color>
+    <color name="green">#3FB950</color>
+    <color name="red">#F85149</color>
+    <color name="blue">#58A6FF</color>
+    <color name="black">#000000</color>
+    <color name="white">#FFFFFF</color>
+    <color name="transparent">#00000000</color>
+    <color name="pill_bg">#B3000000</color>
+    <color name="grad_bottom_start">#D9000000</color>
+    <color name="grad_bottom_end">#00000000</color>
+</resources>

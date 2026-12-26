@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">CamHub</string>
+    <string name="login_subtitle">摄像头集中管理 · 安卓客户端</string>
+    <string name="hint_base">http://192.168.1.100:5050</string>
+    <string name="label_base">服务地址</string>
+    <string name="label_username">用户名</string>
+    <string name="label_password">密码</string>
+    <string name="btn_login">登录</string>
+    <string name="remember_login">保持登录状态（下次自动进入）</string>
+    <string name="login_note">填写 CamHub 服务的访问地址、用户名和密码。首次使用请先在内网 Web 页面设置管理员密码。</string>
+    <string name="tab_live">实时预览</string>
+    <string name="tab_playback">录像回放</string>
+    <string name="menu_logout">退出登录</string>
+    <string name="menu_refresh">刷新</string>
+    <string name="recordings">录像</string>
+    <string name="logout_confirm">确定退出登录吗？</string>
+</resources>

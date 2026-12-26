@@ -1,0 +1,2837 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<script>
+(function(){
+  function detect(){
+    var ua = navigator.userAgent || '';
+    var touch = (navigator.maxTouchPoints || 0) > 0;
+    var sw = (window.screen && screen.width) || window.innerWidth || 0;
+    var sh = (window.screen && screen.height) || window.innerHeight || 0;
+    var minSide = Math.min(sw, sh), maxSide = Math.max(sw, sh);
+    if (/iPad|Tablet|PlayBook|Silk/i.test(ua) || (/Macintosh/i.test(ua) && touch > 1) || (/Android/i.test(ua) && !/Mobile/i.test(ua))) return 'pad';
+    if (/iPhone|iPod|Android.*Mobile|Windows Phone|IEMobile|Opera Mini/i.test(ua)) return 'phone';
+    if (touch && minSide <= 600) return 'phone';
+    if (touch && minSide <= 1024 && maxSide <= 1400) return 'pad';
+    return 'pc';
+  }
+  window.__camhubDetectDevice = detect;
+  var d = detect();
+  document.documentElement.dataset.device = d;
+  document.documentElement.classList.add('device-' + d);
+})();
+</script>
+<title>CamHub · 摄像头集中管理</title>
+<link rel="icon" type="image/png" href="/icon.png">
+<style>
+  :root {
+    --bg: #11151c; --panel: #1a2029; --panel2: #222a36; --border: #2e3947;
+    --text: #e6edf3; --muted: #8b98a8; --accent: #f5a623; --green: #3fb950; --red: #f85149; --blue: #58a6ff;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 -apple-system, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif; }
+  header { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; padding: 12px 20px; background: var(--panel); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 10; }
+  header h1 { margin: 0; font-size: 20px; letter-spacing: .5px; }
+  header h1 span { color: var(--accent); }
+  #storage-info { color: var(--muted); font-size: 13px; }
+  nav { margin-left: auto; display: flex; gap: 6px; }
+  nav button { background: transparent; border: 1px solid transparent; color: var(--muted); padding: 6px 14px; border-radius: 8px; cursor: pointer; font-size: 14px; }
+  nav button:hover { color: var(--text); }
+  nav button.active { background: var(--panel2); color: var(--accent); border-color: var(--border); }
+  main { padding: 18px 20px 60px; max-width: 1400px; margin: 0 auto; }
+  .hidden { display: none !important; }
+  .toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+  button { background: var(--panel2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 6px 12px; cursor: pointer; font-size: 13px; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); color: #1a1a1a; border-color: var(--accent); font-weight: 600; }
+  button.danger { color: var(--red); }
+  input, select { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; color: var(--text); padding: 6px 10px; font-size: 13px; }
+  input[type=checkbox] { accent-color: var(--accent); width: 15px; height: 15px; vertical-align: -2px; }
+  .hint { color: var(--muted); font-size: 12px; }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+  .panel h3 { margin: 0 0 8px; font-size: 15px; }
+  /* ===== 摄像头实时预览墙：自动九宫格，自动排列并铺满页面 ===== */
+  main.wall { max-width: none; padding: 12px 14px 14px; }
+  #cam-grid.grid { display: grid; grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); gap: 10px; height: 70vh; transition: height .15s ease; }
+  .card { position: relative; background: #000; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; min-width: 0; min-height: 0; }
+  .card:hover { border-color: rgba(245, 166, 35, .55); }
+  .card .thumb { position: absolute; inset: 0; background: #000; }
+  .card .thumb img, .card .thumb video { width: 100%; height: 100%; object-fit: cover; display: block; background: #000; }
+  .snd-btn { position: absolute; right: 8px; top: 8px; z-index: 8; padding: 3px 8px; font-size: 12px; line-height: 1.2; background: rgba(10, 14, 20, .66); border: 1px solid rgba(255, 255, 255, .18); border-radius: 99px; color: #e9eef5; cursor: pointer; backdrop-filter: blur(4px); }
+  .snd-btn.on { background: rgba(245, 166, 35, .92); color: #14171c; border-color: transparent; }
+  .card .thumb .no-preview { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--muted); padding: 10px; text-align: center; background: #0b0f15; }
+  .card .thumb .np-err { font-size: 11px; color: var(--red); margin-top: 4px; word-break: break-all; }
+  .pill { position: absolute; left: 8px; top: 8px; font-size: 12px; padding: 2px 9px; border-radius: 99px; background: #000a; backdrop-filter: blur(4px); }
+  .pill.rec { color: var(--green); }
+  .pill.motion { color: var(--accent); }
+  .pill.off { color: var(--muted); }
+  .pill.disabled { color: var(--muted); }
+  .card .info { position: absolute; left: 0; right: 0; bottom: 0; padding: 24px 10px 8px; display: flex; align-items: center; gap: 8px; background: linear-gradient(to top, rgba(0, 0, 0, .88) 0%, rgba(0, 0, 0, .5) 55%, rgba(0, 0, 0, 0) 100%); pointer-events: none; }
+  .card .info .name { font-weight: 600; font-size: 14px; text-shadow: 0 1px 3px #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card .info .url { display: none; }
+  .card .info .actions { margin-left: auto; display: flex; gap: 6px; flex-wrap: nowrap; pointer-events: auto; opacity: 0; transition: opacity .18s; }
+  .card:hover .info .actions, .card:focus-within .info .actions { opacity: 1; }
+  .card .info .actions button { padding: 3px 8px; font-size: 12px; background: rgba(26, 32, 41, .82); backdrop-filter: blur(4px); }
+  .card .ptz-pad { bottom: 46px; opacity: 0; transition: opacity .18s; }
+  .card:hover .ptz-pad, .card:focus-within .ptz-pad { opacity: 1; }
+  @media (hover: none) { .card .info .actions, .card .ptz-pad { opacity: 1; } }
+  .form-row { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
+  .form-row label { width: 92px; color: var(--muted); font-size: 13px; flex: none; }
+  .form-row input[type=text], .form-row input[type=password] { flex: 1; min-width: 240px; }
+  .rec-layout { display: grid; grid-template-columns: minmax(320px, 1.4fr) minmax(280px, 1fr); gap: 14px; }
+  @media (max-width: 820px) { .rec-layout { grid-template-columns: 1fr; } }
+  video { width: 100%; background: #000; border-radius: 10px; aspect-ratio: 16/9; }
+  .list { max-height: 560px; overflow: auto; border: 1px solid var(--border); border-radius: 10px; }
+  .list .item { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-bottom: 1px solid var(--border); cursor: pointer; }
+  .list .item:last-child { border-bottom: none; }
+  .list .item:hover { background: var(--panel2); }
+  .list .item.active { background: #2b2413; }
+  .list .item .t { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .list .item .sz { margin-left: auto; color: var(--muted); font-size: 12px; }
+  .ev-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+  .ev { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; cursor: zoom-in; }
+  .ev img { width: 100%; aspect-ratio: 16/9; object-fit: cover; display: block; background: #000; }
+  .ev .ev-info { padding: 8px 10px; font-size: 12px; color: var(--muted); }
+  .ev .ev-info b { color: var(--text); font-size: 13px; display: block; margin-bottom: 2px; }
+  .ev .ongoing { color: var(--accent); }
+  .overlay { position: fixed; inset: 0; background: #000d; display: flex; align-items: center; justify-content: center; z-index: 100; padding: 24px; }
+  .overlay img { max-width: 96vw; max-height: 90vh; border-radius: 8px; }
+  .overlay pre { background: var(--panel); padding: 16px; border-radius: 10px; max-width: 90vw; max-height: 80vh; overflow: auto; font-size: 12px; white-space: pre-wrap; }
+  .overlay .close { position: absolute; top: 16px; right: 20px; font-size: 22px; }
+  .disc-item { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px dashed var(--border); }
+  .disc-stream { flex-basis: 100%; display: flex; align-items: center; gap: 8px; padding-left: 8px; }
+  .disc-stream code { font-size: 11px; word-break: break-all; }
+  .disc-item:last-child { border-bottom: none; }
+  .disc-item code { color: var(--blue); }
+  .toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: #2b2413; border: 1px solid var(--accent); color: var(--text); padding: 8px 18px; border-radius: 99px; z-index: 400; max-width: 84vw; text-align: center; }
+  .sec-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px dashed var(--border); flex-wrap: wrap; }
+  .sec-row:last-child { border-bottom: none; }
+  .sec-row .grow { flex: 1; min-width: 180px; }
+  .sec-tag { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: 11px; background: var(--panel2); color: var(--muted); border: 1px solid var(--border); }
+  .sec-tag.ok { color: var(--green); border-color: rgba(63,185,80,.45); }
+  .sec-tag.err { color: var(--red); border-color: rgba(248,81,73,.45); }
+  .audit-list { max-height: 360px; overflow: auto; border: 1px solid var(--border); border-radius: 10px; padding: 4px 12px; }
+  .audit-row { display: flex; gap: 10px; padding: 7px 0; border-bottom: 1px dashed var(--border); font-size: 12px; align-items: baseline; flex-wrap: wrap; }
+  .audit-row:last-child { border-bottom: none; }
+  .audit-row .at { color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .audit-row .ac { font-weight: 600; white-space: nowrap; }
+  .audit-row .ad { color: var(--muted); word-break: break-all; }
+  /* ===== 云台方向按键 ===== */
+  .ptz-pad { position: absolute; right: 10px; bottom: 10px; z-index: 5; display: flex; flex-direction: column; align-items: center; gap: 6px; user-select: none; -webkit-user-select: none; }
+  .ptz-grid { display: grid; grid-template-columns: repeat(3, 27px); grid-template-rows: repeat(3, 27px); gap: 1px; padding: 7px; border-radius: 50%; background: rgba(10, 14, 20, .55); border: 1px solid rgba(255, 255, 255, .14); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); box-shadow: 0 4px 14px rgba(0, 0, 0, .35); }
+  .ptz-btn { width: 27px; height: 27px; padding: 0; border-radius: 50%; border: none; background: transparent; color: #e9eef5; display: flex; align-items: center; justify-content: center; cursor: pointer; transition: background .12s, transform .08s, color .12s; }
+  .ptz-btn svg { width: 15px; height: 15px; display: block; pointer-events: none; }
+  .ptz-btn:hover { background: rgba(245, 166, 35, .92); color: #14171c; }
+  .ptz-btn:active { transform: scale(.86); background: var(--accent); color: #14171c; }
+  .ptz-btn.stop { background: rgba(255, 255, 255, .10); }
+  .ptz-btn.stop svg { width: 9px; height: 9px; }
+  .ptz-btn.stop:hover { background: var(--red); color: #fff; }
+  .ptz-zoom { display: flex; gap: 4px; }
+  .ptz-zoom .ptz-btn { width: 42px; height: 22px; border-radius: 11px; background: rgba(10, 14, 20, .62); border: 1px solid rgba(255, 255, 255, .14); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); font-size: 14px; font-weight: 600; line-height: 1; }
+  .ptz-zoom .ptz-btn:hover { background: rgba(245, 166, 35, .92); border-color: transparent; color: #14171c; }
+  .ptz-home { width: 88px; height: 22px; padding: 0; border-radius: 11px; background: rgba(10, 14, 20, .62); border: 1px solid rgba(255, 255, 255, .14); color: #e9eef5; font-size: 11px; line-height: 1; cursor: pointer; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); transition: background .12s, color .12s; }
+  .ptz-home:hover { background: rgba(245, 166, 35, .92); border-color: transparent; color: #14171c; }
+  .ptz-home:active { transform: scale(.94); }
+  /* ===== 全屏 / 全画面播放（自动网格，排列逻辑与预览墙一致） ===== */
+  .watch { position: fixed; inset: 0; z-index: 300; background: #000; display: flex; flex-direction: column; }
+  .watch-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 14px; background: #14181fee; border-bottom: 1px solid #ffffff1f; font-size: 13px; }
+  .watch-top .spacer { margin-left: auto; }
+  .watch-body { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); gap: 4px; padding: 4px; background: #000; }
+  .pane { position: relative; flex: 1 1 0; min-width: 0; min-height: 0; background: #05070a; border-radius: 8px; overflow: hidden; }
+  .pane img, .pane video { width: 100%; height: 100%; object-fit: contain; display: block; background: #000; }
+  .pane .snd-btn { right: 12px; top: 12px; font-size: 12px; padding: 4px 9px; }
+  .pane .pane-label { position: absolute; left: 10px; top: 10px; padding: 2px 10px; border-radius: 99px; background: #000a; font-size: 13px; pointer-events: none; }
+  .pane .pane-msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 14px; pointer-events: none; text-align: center; padding: 12px; }
+  .pane .ptz-pad { right: 20px; bottom: 20px; gap: 10px; }
+  .pane .ptz-grid { grid-template-columns: repeat(3, 56px); grid-template-rows: repeat(3, 56px); gap: 2px; padding: 11px; border-color: rgba(255, 255, 255, .18); }
+  .pane .ptz-btn { width: 56px; height: 56px; }
+  .pane .ptz-btn svg { width: 26px; height: 26px; }
+  .pane .ptz-btn.stop svg { width: 16px; height: 16px; }
+  .pane .ptz-zoom { gap: 6px; }
+  .pane .ptz-zoom .ptz-btn { width: 78px; height: 36px; border-radius: 18px; font-size: 20px; }
+  .pane .ptz-home { width: 162px; height: 34px; border-radius: 17px; font-size: 15px; }
+  /* ===== 登录界面 ===== */
+  .login { position: fixed; inset: 0; z-index: 500; display: flex; align-items: center; justify-content: center; padding: 24px; background: radial-gradient(1100px 560px at 50% 0%, #1c2637 0%, #0c1017 62%, #070a0e 100%); }
+  .login-card { width: 100%; max-width: 380px; background: rgba(26, 32, 41, .94); border: 1px solid var(--border); border-radius: 16px; padding: 28px 26px 22px; box-shadow: 0 18px 50px rgba(0, 0, 0, .5); }
+  .login-card h1 { margin: 0 0 6px; font-size: 25px; letter-spacing: .5px; text-align: center; }
+  .login-card h1 span { color: var(--accent); }
+  .login-card .sub { text-align: center; color: var(--muted); font-size: 13px; margin: 0 0 20px; }
+  .login-card .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+  .login-card label { color: var(--muted); font-size: 12px; }
+  .login-card input { width: 100%; padding: 10px 12px; font-size: 14px; background: var(--bg); }
+  .login-card input:focus { outline: none; border-color: var(--accent); }
+  .login-card input:disabled { opacity: .55; }
+  .login-card button { width: 100%; padding: 10px; font-size: 14px; font-weight: 600; margin-top: 4px; }
+  .login-card button.primary { background: var(--accent); color: #16181d; border-color: var(--accent); }
+  .login-card button:disabled { opacity: .5; cursor: not-allowed; }
+  .login-error { color: var(--red); font-size: 12px; min-height: 18px; margin: -2px 0 6px; }
+  .login-note { color: var(--muted); font-size: 12px; line-height: 1.65; margin-top: 14px; }
+  #user-box { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; margin-left: 6px; padding-left: 14px; border-left: 1px solid var(--border); }
+  #user-box b { color: var(--text); font-weight: 600; }
+  /* 回放时间轴（支持滚轮/双指缩放与拖动平移） */
+  .tl-wrap { margin: 4px 0 12px; }
+  .tl-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 4px; }
+  .tl-zoom { display: flex; align-items: center; gap: 4px; }
+  .tl-zoom button { padding: 4px 10px; font-size: 12px; min-width: 30px; }
+  .tl-scale { color: var(--accent); font-size: 12px; font-weight: 600; margin-left: 4px; }
+  .tl-bar { position: relative; height: 46px; background: #0b0f15; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; cursor: crosshair; touch-action: none; user-select: none; -webkit-user-select: none; }
+  .tl-bar.zoomed { cursor: grab; }
+  .tl-bar.zoomed:active { cursor: grabbing; }
+  .tl-seg { position: absolute; top: 18px; height: 20px; background: rgba(88,166,255,.55); border-radius: 3px; min-width: 1px; }
+  .tl-seg:hover { background: rgba(88,166,255,.85); }
+  .tl-seg.active { background: var(--accent); }
+  .tl-ev { position: absolute; top: 0; width: 3px; min-width: 3px; height: 16px; background: var(--accent); border-radius: 0 0 2px 2px; cursor: pointer; }
+  .tl-ev:hover { background: #ffca5c; }
+  .tl-cursor { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; display: none; pointer-events: none; }
+  .tl-ticks { position: relative; height: 18px; color: var(--muted); font-size: 11px; padding: 2px 2px 0; font-variant-numeric: tabular-nums; }
+  .tl-tick { position: absolute; top: 0; white-space: nowrap; }
+  .tl-legend { display: flex; gap: 14px; align-items: center; margin-top: 2px; }
+  .tl-dot { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+
+  /* ===== 自动适配：手机 / 平板 / 电脑 ===== */
+  html { -webkit-text-size-adjust: 100%; }
+  body { overflow-x: hidden; }
+  /* 手机/平板：预览卡片按摄像头实际画面比例显示，不裁切 */
+  html[data-device="phone"] #cam-grid.grid,
+  html[data-device="pad"] #cam-grid.grid { height: auto; grid-auto-rows: auto; align-items: start; }
+  html[data-device="phone"] #cam-grid.grid .card,
+  html[data-device="pad"] #cam-grid.grid .card { aspect-ratio: var(--ar, 16 / 9); }
+  html[data-device="phone"] #cam-grid .card .thumb img,
+  html[data-device="phone"] #cam-grid .card .thumb video,
+  html[data-device="pad"] #cam-grid .card .thumb img,
+  html[data-device="pad"] #cam-grid .card .thumb video { object-fit: contain; }
+  /* 手机端紧凑布局 */
+  html[data-device="phone"] body { font-size: 13px; }
+  html[data-device="phone"] header { gap: 6px 10px; padding: calc(8px + env(safe-area-inset-top)) 12px 8px; }
+  html[data-device="phone"] header h1 { font-size: 18px; }
+  html[data-device="phone"] #storage-info { order: 9; flex: 1 1 100%; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  html[data-device="phone"] #app-ver, html[data-device="phone"] #device-tag { font-size: 11px; }
+  html[data-device="phone"] nav { order: 8; flex: 1 1 100%; margin-left: 0; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+  html[data-device="phone"] nav::-webkit-scrollbar { display: none; }
+  html[data-device="phone"] nav button { flex: 1 0 auto; padding: 8px 10px; font-size: 13px; white-space: nowrap; }
+  html[data-device="phone"] #user-box { margin-left: auto; padding-left: 0; border-left: none; font-size: 12px; }
+  html[data-device="phone"] #user-box button { padding: 5px 9px; }
+  html[data-device="phone"] main { padding: 10px 10px calc(64px + env(safe-area-inset-bottom)); }
+  html[data-device="phone"] main.wall { padding: 8px 8px calc(64px + env(safe-area-inset-bottom)); }
+  html[data-device="phone"] .toolbar { gap: 6px; margin-bottom: 8px; }
+  html[data-device="phone"] .toolbar button { min-height: 34px; padding: 7px 10px; font-size: 12px; }
+  html[data-device="phone"] .toolbar .hint { flex-basis: 100%; }
+  html[data-device="phone"] .card { border-radius: 10px; }
+  html[data-device="phone"] #cam-grid.grid { gap: 6px; }
+  html[data-device="phone"] #cam-grid.grid .info { padding: 20px 6px 6px; gap: 4px; }
+  html[data-device="phone"] #cam-grid.grid .info .name { font-size: 12px; }
+  html[data-device="phone"] #cam-grid.grid .info .actions button { padding: 3px 6px; font-size: 11px; }
+  html[data-device="phone"] #cam-grid.grid .info .actions button:not(:first-child) { display: none; }
+  html[data-device="phone"] #cam-grid.grid .ptz-pad { display: none; }
+  /* 手机端表单/回放/全屏 */
+  html[data-device="phone"] .form-row { gap: 6px; }
+  html[data-device="phone"] .form-row > label:first-child { width: 100%; }
+  html[data-device="phone"] .form-row input[type=text], html[data-device="phone"] .form-row input[type=password] { min-width: 0; width: 100%; flex: 1 1 100%; }
+  html[data-device="phone"] .form-row select { max-width: 100%; }
+  html[data-device="phone"] .panel { padding: 12px; }
+  html[data-device="phone"] .rec-layout { gap: 10px; }
+  html[data-device="phone"] .rec-layout video { border-radius: 8px; }
+  html[data-device="phone"] .list { max-height: 42vh; }
+  html[data-device="phone"] .tl-bar { height: 52px; }
+  html[data-device="phone"] .watch-top { padding: 6px 10px; gap: 6px; font-size: 12px; }
+  html[data-device="phone"] .watch-top .hint { display: none; }
+  html[data-device="phone"] .watch-top button { padding: 5px 9px; font-size: 12px; }
+  html[data-device="phone"] .pane .ptz-grid { grid-template-columns: repeat(3, 40px); grid-template-rows: repeat(3, 40px); gap: 1px; padding: 7px; }
+  html[data-device="phone"] .pane .ptz-btn { width: 40px; height: 40px; }
+  html[data-device="phone"] .pane .ptz-btn svg { width: 20px; height: 20px; }
+  html[data-device="phone"] .pane .ptz-btn.stop svg { width: 12px; height: 12px; }
+  html[data-device="phone"] .pane .ptz-zoom .ptz-btn { width: 58px; height: 28px; font-size: 16px; }
+  html[data-device="phone"] .pane .ptz-home { width: 124px; height: 28px; font-size: 12px; }
+  html[data-device="phone"] .pane .ptz-pad { right: 8px; bottom: 8px; gap: 5px; }
+  html[data-device="phone"] .pane .snd-btn { right: 8px; top: 8px; }
+  /* 平板端 */
+  html[data-device="pad"] header { gap: 10px 14px; padding: 10px 16px; }
+  html[data-device="pad"] main.wall { padding: 10px 12px 20px; }
+  .perm-checks { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+  .form-row label.perm-check, .perm-check { display: inline-flex; align-items: center; gap: 5px; width: auto; margin: 0; font-size: 13px; color: var(--text); cursor: pointer; }
+  .perm-check input { width: auto; margin: 0; }
+  #user-list .sec-row { align-items: flex-start; }
+
+  /* ===== 设置页：左侧分类导航 + 卡片分组 ===== */
+  .settings-top { display:flex; align-items:flex-end; justify-content:space-between; gap:12px; flex-wrap:wrap; margin:2px 0 14px; }
+  .settings-top h2 { margin:0; font-size:19px; letter-spacing:.3px; }
+  .settings-top p { margin:4px 0 0; }
+  .settings-layout { display:grid; grid-template-columns:196px minmax(0,1fr); gap:18px; align-items:start; }
+  .settings-side { position:sticky; top:74px; background:var(--panel); border:1px solid var(--border); border-radius:14px; padding:10px; box-shadow:0 8px 24px rgba(0,0,0,.16); }
+  .settings-side .side-title { color:var(--muted); font-size:11px; letter-spacing:1px; padding:4px 8px 8px; }
+  .st-nav { display:flex; flex-direction:column; gap:4px; }
+  .st-nav button { width:100%; display:flex; align-items:center; gap:9px; text-align:left; background:transparent; border:1px solid transparent; color:var(--muted); padding:9px 10px; border-radius:9px; font-size:13px; transition:background .15s,color .15s,border-color .15s; }
+  .st-nav button svg { width:16px; height:16px; flex:none; opacity:.85; }
+  .st-nav button:hover { color:var(--text); background:var(--panel2); }
+  .st-nav button.active { background:rgba(245,166,35,.12); color:var(--accent); border-color:rgba(245,166,35,.35); font-weight:600; }
+  .settings-content { min-width:0; }
+  .st-section { scroll-margin-top:86px; margin-bottom:22px; }
+  .st-section:last-child { margin-bottom:0; }
+  .st-section-head { display:flex; align-items:center; gap:8px; margin:0 2px 10px; }
+  .st-section-head h3 { margin:0; font-size:15px; letter-spacing:.2px; }
+  .st-section-head .st-count { color:var(--muted); font-size:11px; }
+  .st-section-head::after { content:""; flex:1; height:1px; background:var(--border); opacity:.8; }
+  .st-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; align-items:stretch; }
+  .st-grid .panel { margin:0; max-width:none !important; padding:16px 16px 15px; border-radius:13px; box-shadow:0 6px 18px rgba(0,0,0,.12); display:flex; flex-direction:column; }
+  .st-grid .panel.full { grid-column:1 / -1; }
+  .panel .card-head { display:flex; align-items:center; gap:9px; margin-bottom:7px; }
+  .panel .card-head .st-ico { width:30px; height:30px; border-radius:9px; display:flex; align-items:center; justify-content:center; background:rgba(245,166,35,.12); color:var(--accent); flex:none; }
+  .panel .card-head .st-ico svg { width:16px; height:16px; display:block; }
+  .panel .card-head h3 { margin:0; font-size:15px; }
+  .panel .card-desc { margin:0 0 13px; line-height:1.65; }
+  .panel .form-row:last-child { margin-bottom:0; }
+  .panel input:focus, .panel select:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 2px rgba(245,166,35,.15); }
+  .panel .form-actions { display:flex; align-items:center; gap:9px; flex-wrap:wrap; padding-top:3px; }
+  .panel .form-row input[type=text], .panel .form-row input[type=password], .panel .form-row input[type=number] { background:var(--bg); }
+  .st-info-box { background:var(--bg); border:1px solid var(--border); border-radius:9px; padding:9px 11px; color:var(--muted); font-size:12px; line-height:1.65; }
+  .st-info-box code { color:var(--blue); }
+  .st-notice { display:block; background:rgba(88,166,255,.08); border:1px solid rgba(88,166,255,.22); color:#a9c7e8; border-radius:9px; padding:8px 10px; font-size:12px; line-height:1.65; margin-bottom:12px; word-break:break-word; }
+  .st-notice code { color:#9fc4ee; word-break:break-all; }
+  .st-notice.warn { background:rgba(245,166,35,.08); border-color:rgba(245,166,35,.28); color:#e6c58e; }
+  .st-account-form { background:var(--bg); border:1px solid var(--border); border-radius:11px; padding:12px 13px 5px; margin:6px 0 14px; }
+  .st-account-form .sub-title { font-weight:600; font-size:13px; margin-bottom:10px; color:var(--text); }
+  .st-account-form .form-row { margin-bottom:8px; }
+  #user-list { border-top:1px dashed var(--border); padding-top:6px; }
+  #session-list { flex:1; min-height:120px; }
+  .audit-tools { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px; }
+  .audit-tools input { flex:1; min-width:170px; }
+  .notify-type-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; flex:1; min-width:220px; }
+  .notify-type-item { display:flex; align-items:flex-start; gap:8px; background:var(--bg); border:1px solid var(--border); border-radius:9px; padding:9px 10px; cursor:pointer; transition:border-color .15s,background .15s; }
+  .notify-type-item:hover { border-color:#3d4a5c; }
+  .notify-type-item input { margin-top:2px; flex:none; }
+  .notify-type-item .nt-title { display:block; color:var(--text); font-size:12px; font-weight:600; }
+  .notify-type-item .nt-desc { display:block; color:var(--muted); font-size:11px; margin-top:2px; line-height:1.4; }
+  .notify-body { transition:opacity .15s; }
+  .notify-body.dim { opacity:.42; pointer-events:none; }
+  .notify-time { width:108px; }
+  .app-status-dot { display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--muted); margin-right:5px; vertical-align:1px; }
+  @media (max-width: 920px) {
+    .settings-layout { grid-template-columns:1fr; gap:12px; }
+    .notify-type-grid { grid-template-columns:1fr; }
+    .notify-time { width:96px; }
+    .settings-side { position:static; padding:7px; border-radius:11px; }
+    .settings-side .side-title { display:none; }
+    .st-nav { flex-direction:row; overflow-x:auto; padding:2px; scrollbar-width:none; }
+    .st-nav::-webkit-scrollbar { display:none; }
+    .st-nav button { width:auto; flex:0 0 auto; padding:7px 11px; white-space:nowrap; }
+    .st-nav button svg { display:none; }
+    .st-grid { grid-template-columns:1fr; gap:11px; }
+    .st-grid .panel { padding:13px 12px 12px; }
+    .st-grid .form-row { flex-wrap:wrap; gap:6px; }
+    .st-grid .form-row > label:first-child { flex:0 0 100%; width:100%; margin-bottom:1px; }
+    .st-grid .form-row input, .st-grid .form-row select { min-width:0 !important; width:100% !important; flex:1 1 100%; }
+    .st-grid .form-row input[type=number] { width:120px !important; flex:0 0 120px; }
+    .st-grid .form-row input[type=checkbox] { width:auto !important; flex:none; }
+    .st-grid .form-row label[style*="width:auto"] { width:auto !important; flex:1 1 100%; }
+    .panel .form-actions > label:empty { display:none; }
+  }
+  /* ===== 回放：跳转到指定时刻（转盘选择） ===== */
+  .tj-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.72); display: flex; align-items: center; justify-content: center; z-index: 360; padding: 20px; }
+  .tj-dialog { width: min(340px, 92vw); background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 18px 18px 12px; box-shadow: 0 18px 60px rgba(0,0,0,.55); }
+  .tj-title { text-align: center; font-size: 17px; font-weight: 700; color: var(--text); margin: 2px 0 14px; }
+  .tj-wheels { display: flex; justify-content: center; gap: 8px; position: relative; padding: 0 4px; }
+  .tj-wheels::before { content: ''; position: absolute; left: 4px; right: 4px; top: 44px; height: 44px; border-top: 1px solid rgba(245,166,35,.45); border-bottom: 1px solid rgba(245,166,35,.45); pointer-events: none; z-index: 2; }
+  .tj-col { display: flex; flex-direction: column; align-items: center; }
+  .tj-wheel { height: 132px; width: 66px; overflow-y: auto; scroll-snap-type: y mandatory; scrollbar-width: none; -ms-overflow-style: none; border-radius: 12px; background: var(--panel2); border: 1px solid var(--border); position: relative; overscroll-behavior: contain; touch-action: pan-y; }
+  .tj-wheel::-webkit-scrollbar { display: none; }
+  .tj-wheel::before, .tj-wheel::after { content: ''; display: block; height: 44px; }
+  .tj-item { height: 44px; line-height: 44px; text-align: center; scroll-snap-align: center; font-variant-numeric: tabular-nums; font-size: 22px; color: var(--muted); cursor: pointer; user-select: none; -webkit-user-select: none; }
+  .tj-item.on { color: var(--text); font-weight: 700; }
+  .tj-unit { margin-top: 6px; color: var(--muted); font-size: 12px; }
+  .tj-actions { display: flex; gap: 10px; justify-content: center; margin-top: 14px; }
+  .tj-actions button { min-width: 96px; padding: 9px 16px; font-size: 14px; border-radius: 10px; }
+
+</style>
+</head>
+<body>
+<!-- ===== 登录界面 ===== -->
+<div id="login" class="login hidden">
+  <div class="login-card">
+    <h1>Cam<span>Hub</span></h1>
+    <p class="sub" id="login-sub">摄像头集中管理系统</p>
+    <form id="login-form" autocomplete="off">
+      <div class="field">
+        <label>用户名</label>
+        <input id="login-user" type="text" value="admin" placeholder="用户名（默认 admin）" autocomplete="username">
+      </div>
+      <div class="field">
+        <label>密码</label>
+        <input id="login-pass" type="password" placeholder="请输入密码" autocomplete="current-password">
+      </div>
+      <div class="field hidden" id="login-pass2-field">
+        <label>确认密码</label>
+        <input id="login-pass2" type="password" placeholder="再次输入密码" autocomplete="new-password">
+      </div>
+      <div class="login-error" id="login-error"></div>
+      <button type="submit" class="primary" id="login-submit">登录</button>
+    </form>
+    <div class="login-note" id="login-note"></div>
+  </div>
+</div>
+
+<header>
+  <h1>Cam<span>Hub</span></h1>
+  <div id="storage-info">加载中…</div>
+  <span id="app-ver" class="hint" style="opacity:.65"></span>
+  <span id="device-tag" class="hint" style="opacity:.65"></span>
+  <nav>
+    <button data-tab="cams" class="active">摄像头</button>
+    <button data-tab="rec">录像回放</button>
+    <button data-tab="events">事件</button>
+    <button data-tab="settings">设置</button>
+  </nav>
+  <div id="user-box" class="hidden"><b id="user-name">admin</b><button id="btn-logout">退出</button></div>
+</header>
+
+<main>
+  <!-- ===== 摄像头 ===== -->
+  <section id="tab-cams">
+    <div class="toolbar">
+      <button id="btn-add" class="primary">＋ 添加摄像头</button>
+      <button id="btn-discover">扫描局域网 ONVIF 设备</button>
+      <button id="btn-dual">⛶ 全画面全屏播放</button>
+      <span id="discover-hint" class="hint"></span>
+    </div>
+    <div id="disc-form" class="panel hidden">
+      <h3>扫描局域网 ONVIF 设备</h3>
+      <div class="form-row"><label>ONVIF 用户名</label><input id="d-user" type="text" value="admin" placeholder="摄像头的 ONVIF 账号"></div>
+      <div class="form-row"><label>ONVIF 密码</label><input id="d-pass" type="password" placeholder="摄像头的 ONVIF 密码（可留空）"></div>
+      <div class="form-row"><label></label>
+        <button type="button" id="btn-disc-go" class="primary">开始扫描</button>
+        <button type="button" id="btn-disc-cancel">取消</button>
+        <span class="hint">填好账号密码后，会从设备读取真实 RTSP 码流地址，点“填入”即可用。</span>
+      </div>
+    </div>
+    <div id="discover-results" class="panel hidden"></div>
+    <form id="cam-form" class="panel hidden" autocomplete="off">
+      <h3 id="form-title">添加摄像头</h3>
+      <div class="form-row"><label>名称</label><input id="f-name" type="text" placeholder="如：门口 / 院子" required></div>
+      <div class="form-row"><label>RTSP 地址</label><input id="f-url" type="text" placeholder="rtsp://用户名:密码@192.168.1.50:554/Streaming/Channels/101" required></div>
+      <div class="form-row"><label>子码流地址</label><input id="f-sub-url" type="text" placeholder="选填：移动侦测用的子码流 RTSP 地址"><span id="f-sub-clear-wrap" class="hint hidden"><label class="perm-check"><input id="f-sub-clear" type="checkbox"> 清除已配置的子码流</label></span></div>
+      <div class="form-row"><label>ONVIF 地址</label><input id="f-onvif" type="text" placeholder="选填：如 http://192.168.1.50:8000/onvif/device_service"><span id="f-onvif-clear-wrap" class="hint hidden"><label class="perm-check"><input id="f-onvif-clear" type="checkbox"> 清除已配置的 ONVIF 地址</label></span></div>
+      <div class="form-row"><label></label><span class="hint">子码流留空时沿用主码流（TP-Link 地址以 /stream1 结尾会自动改用 /stream2）；ONVIF 地址留空时自动尝试 80 / 2020 端口。</span></div>
+      <div class="form-row"><label>功能</label>
+        <label style="width:auto"><input id="f-enabled" type="checkbox" checked> 启用</label>
+        <label style="width:auto"><input id="f-record" type="checkbox" checked> 连续录制</label>
+        <label style="width:auto"><input id="f-motion" type="checkbox" checked> 移动侦测</label>
+      </div>
+      <div class="form-row"><label>侦测灵敏度</label><input id="f-sens" type="range" min="1" max="10" step="1" value="5" style="width:220px"><span id="f-sens-val">5</span><span class="hint">数值越大越灵敏</span></div>
+      <div class="form-row"><label></label>
+        <button type="submit" class="primary">保存</button>
+        <button type="button" id="btn-cancel">取消</button>
+        <span class="hint">密码含 @ : / 等字符时请先做 URL 编码；建议给摄像头建只读账号。</span>
+      </div>
+    </form>
+    <div id="cam-grid" class="grid"></div>
+    <div id="cam-empty" class="hint hidden" style="margin-top:20px">还没有摄像头，点上面的“添加摄像头”开始。</div>
+  </section>
+
+  <!-- ===== 录像回放 ===== -->
+  <section id="tab-rec" class="hidden">
+    <div id="rec-lock" class="panel hidden" style="max-width:480px;margin:36px auto">
+      <h3>🔒 录像回放已锁定</h3>
+      <p class="hint" id="rec-lock-sub">请输入回放密码后查看录像</p>
+      <form id="rec-lock-form" autocomplete="off">
+        <div class="form-row"><label>回放密码</label><input id="rec-lock-pass" type="password" placeholder="请输入回放密码" autocomplete="off"></div>
+        <div class="form-row"><label></label>
+          <button type="submit" class="primary" id="rec-lock-submit">解锁回放</button>
+          <span class="hint" id="rec-lock-err" style="color:var(--red)"></span>
+        </div>
+      </form>
+      <div class="form-row hidden" id="rec-go-set-row" style="margin-top:4px">
+        <label></label>
+        <button type="button" id="rec-goto-settings" class="primary">前往设置回放密码</button>
+      </div>
+      <p class="hint" style="margin-top:10px">回放密码在「设置 → 回放密码」中设置和修改；每次进入录像回放都需要重新输入。</p>
+    </div>
+    <div id="rec-body" class="hidden">
+      <div class="toolbar">
+        <label>摄像头 <select id="rec-cam"></select></label>
+        <label>日期 <select id="rec-date"></select></label>
+        <span id="rec-summary" class="hint"></span>
+        <label class="hint" style="display:flex;align-items:center;gap:4px;color:var(--text)"><input id="rec-auto" type="checkbox" checked> 自动连播</label>
+        <button type="button" id="btn-time-jump" title="选择当天时刻并跳到对应录像位置">⏱ 跳转到时刻</button>
+        <button type="button" id="btn-export" title="把所选时间段内的录像解密并拼接成一个 MP4 下载">⬇ 导出片段</button>
+      </div>
+      <div class="tl-wrap">
+        <div class="tl-head">
+          <div class="tl-zoom">
+            <button type="button" id="tl-zoom-out" title="缩小时间轴（查看更大时间范围）">−</button>
+            <button type="button" id="tl-zoom-reset" title="恢复 24 小时视图">24h</button>
+            <button type="button" id="tl-zoom-in" title="放大时间轴（查看更细时间尺度）">＋</button>
+            <span class="tl-scale" id="tl-scale">24 小时</span>
+          </div>
+          <span class="hint">滚轮 / 双指捏合缩放时间轴，放大后拖动平移，点击定位播放</span>
+        </div>
+        <div id="tl-bar" class="tl-bar"></div>
+        <div id="tl-ticks" class="tl-ticks"></div>
+        <div class="tl-legend hint">
+          <span><i class="tl-dot" style="background:rgba(88,166,255,.65)"></i>录像片段（点击定位播放）</span>
+          <span><i class="tl-dot" style="background:var(--accent);width:3px"></i>移动侦测事件</span>
+          <span id="tl-info"></span>
+        </div>
+      </div>
+      <div class="rec-layout">
+        <div>
+          <video id="player" controls playsinline></video>
+          <div id="player-title" class="hint" style="margin-top:6px">点击右侧录像开始播放</div>
+        </div>
+        <div id="rec-list" class="list"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== 事件 ===== -->
+  <section id="tab-events" class="hidden">
+    <div class="toolbar">
+      <label>摄像头 <select id="ev-cam"><option value="">全部</option></select></label>
+      <button onclick="loadEvents()">刷新</button>
+      <span class="hint">移动侦测触发时自动抓拍并记录；点击可放大快照。</span>
+    </div>
+    <div id="ev-list" class="ev-list"></div>
+    <div id="ev-empty" class="hint hidden" style="margin-top:16px">暂无事件</div>
+  </section>
+
+  <!-- ===== 设置 ===== -->
+  <section id="tab-settings" class="hidden">
+    <div class="settings-top">
+      <div>
+        <h2>系统设置</h2>
+        <p class="hint">按分类管理录像存储、访问密码、账户与通知；修改后即时生效，建议逐项确认后再离开本页。</p>
+      </div>
+      <button type="button" onclick="refreshSettings()">↻ 刷新状态</button>
+    </div>
+    <div class="settings-layout">
+      <aside class="settings-side">
+        <div class="side-title">设置分类</div>
+        <div class="st-nav" id="st-nav">
+          <button type="button" data-st="st-storage" class="active">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><ellipse cx="12" cy="5" rx="7" ry="3"/><path d="M5 5v6c0 1.7 3.1 3 7 3s7-1.3 7-3V5"/><path d="M5 11v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"/></svg>
+            存储与录像
+          </button>
+          <button type="button" data-st="st-security">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l7 3v6c0 4.6-2.9 7.8-7 9-4.1-1.2-7-4.4-7-9V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg>
+            安全与密码
+          </button>
+          <button type="button" data-st="st-users">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-5.4 6-5.4s6 2.1 6 5.4"/><path d="M16 5.3a3 3 0 010 5.4M17 14.7c2.3.5 4 2.3 4 5.3"/></svg>
+            账户管理
+          </button>
+          <button type="button" data-st="st-notify">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 9a6 6 0 10-12 0c0 5-2 5-2 7h16c0-2-2-2-2-7z"/><path d="M10 20h4"/></svg>
+            移动侦测通知
+          </button>
+          <button type="button" data-st="st-audit">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg>
+            会话与审计
+          </button>
+        </div>
+      </aside>
+
+      <div class="settings-content">
+        <!-- 存储与录像 -->
+        <section class="st-section" id="st-storage">
+          <div class="st-section-head"><h3>存储与录像</h3><span class="st-count">容量策略与加密状态</span></div>
+          <div class="st-grid">
+            <div class="panel" data-perm="settings">
+              <div class="card-head">
+                <span class="st-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><ellipse cx="12" cy="5" rx="7" ry="3"/><path d="M5 5v6c0 1.7 3.1 3 7 3s7-1.3 7-3V5"/><path d="M5 11v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"/></svg></span>
+                <h3>录像容量上限</h3>
+              </div>
+              <p class="hint card-desc">录像目录占用超过上限后，按时间从最旧片段开始自动覆盖；正在写入的最新片段受保护。填 <b>0</b> 表示不限制。</p>
+              <div class="form-row">
+                <label>容量上限</label>
+                <input id="set-limit" type="number" min="0" step="1" style="width:150px">
+                <span class="hint">GB</span>
+                <button class="primary" onclick="saveSettings()">保存</button>
+              </div>
+              <div id="set-info" class="hint st-info-box" style="margin-top:10px"></div>
+            </div>
+            <div class="panel" data-perm="settings">
+              <div class="card-head">
+                <span class="st-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 018 0v3"/></svg></span>
+                <h3>录像加密</h3>
+              </div>
+              <p class="hint card-desc">录像片段录完后自动以 <b>AES-256-CTR</b> 加密保存为 <code>.mp4.enc</code>；服务端校验登录后解密输出，播放端无需额外操作。</p>
+              <div class="st-notice">密钥保存在服务端配置目录的 <code>recording.key</code>（默认 <code>/config/recording.key</code>），请与录像分开备份并妥善保管。</div>
+              <div class="hint st-info-box" id="enc-info">加载中…</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 安全与密码 -->
+        <section class="st-section" id="st-security">
+          <div class="st-section-head"><h3>安全与密码</h3><span class="st-count">回放密码与当前账户密码</span></div>
+          <div class="st-grid">
+            <div class="panel" data-perm="settings">
+              <div class="card-head">
+                <span class="st-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M8 10l2.2 2L8 14M12.5 14H16"/></svg></span>
+                <h3>回放密码</h3>
+              </div>
+              <p class="hint card-desc">打开「录像回放」时需要输入此密码，网页与安卓 App 通用。当前状态：<span id="play-pw-state">检测中…</span></p>
+              <form id="play-pw-form" autocomplete="off">
+                <div class="form-row hidden" id="play-old-row"><label>原回放密码</label><input id="play-old" type="password" autocomplete="off"></div>
+                <div class="form-row"><label>新回放密码</label><input id="play-new" type="password" placeholder="至少 8 位" autocomplete="off"></div>
+                <div class="form-row"><label>确认新密码</label><input id="play-new2" type="password" autocomplete="off"></div>
+                <div class="form-row form-actions">
+                  <label></label>
+                  <button type="submit" class="primary" id="play-pw-submit">设置回放密码</button>
+                  <span class="hint" id="play-pw-hint"></span>
+                </div>
+              </form>
+            </div>
+            <div class="panel">
+              <div class="card-head">
+                <span class="st-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c0-3.8 3.1-6 7-6s7 2.2 7 6"/></svg></span>
+                <h3>账号与密码</h3>
+              </div>
+              <p class="hint card-desc">当前登录用户：<b id="pw-current-user">admin</b> ｜ <span id="sec-net">检测访问来源中…</span></p>
+              <form id="pw-form" autocomplete="off">
+                <div class="form-row"><label>原密码</label><input id="pw-old" type="password" autocomplete="current-password"></div>
+                <div class="form-row"><label>新密码</label><input id="pw-new" type="password" placeholder="至少 8 位" autocomplete="new-password"></div>
+                <div class="form-row"><label>确认新密码</label><input id="pw-new2" type="password" autocomplete="new-password"></div>
+                <div class="form-row form-actions">
+                  <label></label>
+                  <button type="submit" class="primary" id="pw-submit">修改密码</button>
+                  <span class="hint" id="pw-hint"></span>
+                </div>
+              </form>
+            </div>
+          </div>
+        </section>
+
+        <!-- 账户管理 -->
+        <section class="st-section" id="st-users">
+          <div class="st-section-head"><h3>账户管理</h3><span class="st-count">功能权限与可见摄像头</span></div>
+          <div class="st-grid">
+            <div class="panel full" data-perm="users">
+              <div class="card-head">
+                <span class="st-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-5.4 6-5.4s6 2.1 6 5.4"/><path d="M16 5.3a3 3 0 010 5.4M17 14.7c2.3.5 4 2.3 4 5.3"/></svg></span>
+                <h3>账户与权限</h3>
+              </div>
+              <p class="hint card-desc">为不同账户分配功能权限和可见摄像头范围：功能包括实时预览、录像回放、云台控制、摄像头管理、系统设置与审计、账户管理；摄像头范围决定该账户能看到、回放和操作哪些摄像头（不勾选即无权访问任何摄像头）。<b>admin</b> 固定拥有全部权限与全部摄像头，不能删除、停用或移除账户管理权限；停用或重置密码后该账户的旧登录立即失效。</p>
+              <form id="user-add-form" class="st-account-form" autocomplete="off">
+                <div class="sub-title">＋ 添加新账户</div>
+                <div class="form-row"><label>用户名</label><input id="u-name" type="text" placeholder="2-32 位，无空格" style="width:200px"></div>
+                <div class="form-row"><label>初始密码</label><input id="u-pass" type="password" placeholder="至少 8 位" style="width:200px" autocomplete="new-password"></div>
+                <div class="form-row"><label>权限</label><span id="u-perms" class="perm-checks"></span></div>
+                <div class="form-row"><label>可见摄像头</label><span id="u-cams" class="perm-checks"></span></div>
+                <div class="form-row form-actions">
+                  <label></label>
+                  <button type="submit" class="primary" id="u-add-btn">添加账户</button>
+                  <span class="hint" id="u-add-hint"></span>
+                </div>
+              </form>
+              <div class="sub-title" style="font-weight:600;font-size:13px;margin:2px 0 6px">已有账户</div>
+              <div id="user-list" class="hint">加载中…</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 通知 -->
+        <section class="st-section" id="st-notify">
+          <div class="st-section-head"><h3>移动侦测通知</h3><span class="st-count">仅安卓 APP 通知（不再外发 ntfy / Webhook）</span></div>
+          <div class="st-grid">
+            <div class="panel full" data-perm="settings">
+              <div class="card-head">
+                <span class="st-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 9a6 6 0 10-12 0c0 5-2 5-2 7h16c0-2-2-2-2-7z"/><path d="M10 20h4"/></svg></span>
+                <h3>APP 推送通知</h3>
+              </div>
+              <p class="hint card-desc">通道状态：<span class="app-status-dot"></span><span id="notify-app-status">检测中…</span></p>
+              <div class="form-row">
+                <label>总开关</label>
+                <label class="hint" style="width:auto"><input type="checkbox" id="set-app-notify-enabled" checked onchange="syncNotifyUi()"> 启用 APP 通知</label>
+              </div>
+              <div id="notify-body" class="notify-body">
+                <div class="form-row">
+                  <label>通知类型</label>
+                  <div class="notify-type-grid" id="notify-type-grid">
+                    <label class="notify-type-item"><input type="checkbox" class="notify-type" value="motion" checked><span><span class="nt-title">移动侦测</span><span class="nt-desc">画面出现明显变化时提醒</span></span></label>
+                    <label class="notify-type-item"><input type="checkbox" class="notify-type" value="camera_offline" checked><span><span class="nt-title">摄像头离线</span><span class="nt-desc">摄像头断线或停止响应时提醒</span></span></label>
+                    <label class="notify-type-item"><input type="checkbox" class="notify-type" value="camera_online" checked><span><span class="nt-title">恢复在线</span><span class="nt-desc">离线摄像头重新上线时提醒</span></span></label>
+                    <label class="notify-type-item"><input type="checkbox" class="notify-type" value="disk_low" checked><span><span class="nt-title">存储空间不足</span><span class="nt-desc">录像盘剩余空间低于阈值时提醒</span></span></label>
+                  </div>
+                </div>
+                <div class="form-row">
+                  <label>敏感度</label>
+                  <select id="set-notify-sensitivity">
+                    <option value="low">低（仅明显移动提醒，60 秒内合并）</option>
+                    <option value="medium">标准（常规移动提醒，30 秒内合并）</option>
+                    <option value="high">高（轻微移动也提醒，10 秒内合并）</option>
+                  </select>
+                </div>
+                <div class="form-row">
+                  <label>免打扰</label>
+                  <label class="hint" style="width:auto"><input type="checkbox" id="set-quiet-enabled" onchange="syncNotifyUi()"> 开启时段免打扰</label>
+                  <input id="set-quiet-start" class="notify-time" type="time" value="23:00">
+                  <span class="hint">至</span>
+                  <input id="set-quiet-end" class="notify-time" type="time" value="07:00">
+                </div>
+              </div>
+              <div class="st-notice" style="margin-top:4px">安卓 App 默认每 10 秒左右检查一次新通知；需 Android 8.0 及以上，并在手机上允许 CamHub 通知权限（Android 13+ 首次开启时会请求授权）。免打扰时段按北京时间计算，仅抑制移动侦测与离线/存储告警，测试通知不受影响。</div>
+              <div class="form-row form-actions">
+                <label></label>
+                <button class="primary" onclick="saveNotify()">保存通知设置</button>
+                <button type="button" onclick="testNotify()">发送测试通知</button>
+                <span class="hint" id="notify-hint"></span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 会话与审计 -->
+        <section class="st-section" id="st-audit">
+          <div class="st-section-head"><h3>会话与审计</h3><span class="st-count">登录设备管理与操作记录</span></div>
+          <div class="st-grid">
+            <div class="panel" data-perm="settings">
+              <div class="card-head">
+                <span class="st-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="5" width="16" height="12" rx="2"/><path d="M8 21h8M12 17v4"/></svg></span>
+                <h3>登录会话</h3>
+              </div>
+              <p class="hint card-desc">列出当前保持登录的浏览器和安卓 App。发现陌生设备可单独下线；“下线其他设备”会保留当前设备。</p>
+              <div id="session-list" class="hint">加载中…</div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+                <button type="button" onclick="loadSessions()">刷新</button>
+                <button type="button" class="danger" onclick="revokeOtherSessions()">下线其他设备</button>
+              </div>
+            </div>
+            <div class="panel" data-perm="settings">
+              <div class="card-head">
+                <span class="st-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 4h14v16H5z"/><path d="M8 9h8M8 13h8M8 17h5"/></svg></span>
+                <h3>操作审计</h3>
+              </div>
+              <p class="hint card-desc">记录登录、回放解锁、下载导出、云台操作、摄像头和设置修改，最多保留最近 10000 条。</p>
+              <div class="audit-tools">
+                <input id="audit-q" type="text" placeholder="搜索动作 / 详情 / 账户 / IP">
+                <button type="button" onclick="loadAudit()">查询</button>
+              </div>
+              <div id="audit-list" class="audit-list hint">加载中…</div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- ===== 全屏 / 全画面播放 ===== -->
+<div id="watch" class="watch hidden">
+  <div class="watch-top">
+    <b id="watch-title">全屏播放</b>
+    <span class="spacer"></span>
+    <span class="hint">双击画面退出全屏 ｜ 云台按钮控制方向，＋/－ 变焦</span>
+    <button id="w-close" class="primary">退出全屏 (Esc)</button>
+  </div>
+  <div id="watch-body" class="watch-body"></div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const $$ = s => document.querySelectorAll(s);
+const state = { cams: [], editing: null, tab: 'cams', recCam: null, recDate: null, recItems: [], recIdx: -1, playUnlocked: false, recTimeline: null, tlSpan: 86400, tlStart: 0, tlUserAt: 0, tlDidPan: false, me: null, perms: new Set(), permDefs: [], users: [] };
+function can(perm) { return state.perms.has(perm); }
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function fmtBytes(n) {
+  n = Number(n || 0);
+  if (n < 1024) return n + ' B';
+  const u = ['KB', 'MB', 'GB', 'TB'];
+  let i = -1;
+  do { n /= 1024; i++; } while (n >= 1024 && i < u.length - 1);
+  return n.toFixed(n >= 100 ? 0 : 1) + ' ' + u[i];
+}
+function fmtTime(ts) {
+  if (!ts) return '-';
+  return new Date(ts * 1000).toLocaleString('zh-CN', { hour12: false });
+}
+function fmtClock(ts) {
+  return new Date(ts * 1000).toLocaleTimeString('zh-CN', { hour12: false });
+}
+function fmtDur(sec) {
+  sec = Math.max(0, Math.round(sec || 0));
+  if (sec < 60) return sec + ' 秒';
+  if (sec < 3600) return Math.floor(sec / 60) + ' 分 ' + (sec % 60) + ' 秒';
+  return Math.floor(sec / 3600) + ' 小时 ' + Math.floor((sec % 3600) / 60) + ' 分';
+}
+async function api(path, opts = {}) {
+  const r = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...opts });
+  if (r.status === 401 && !path.startsWith('/api/auth/') && path !== '/api/playback/unlock') {
+    showLogin({ configured: true, internal: auth.internal });
+    throw new Error('未登录或登录已过期，请重新登录');
+  }
+  if (!r.ok) {
+    let msg = r.status + ' ' + r.statusText;
+    try { const j = await r.json(); if (j.detail) msg = typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail); } catch (e) {}
+    throw new Error(msg);
+  }
+  return r.json();
+}
+function toast(msg) {
+  const el = document.createElement('div');
+  el.className = 'toast'; el.textContent = msg;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 2600);
+}
+
+/* ================= 状态栏 ================= */
+async function loadStatus() {
+  try {
+    const s = await api('/api/status');
+    const lim = s.limit_gb > 0 ? s.limit_gb + ' GB' : '不限';
+    const enc = s.enc_files || 0, plain = s.plain_files || 0;
+    $('#storage-info').textContent = `录像占用 ${fmtBytes(s.used_bytes)}（${s.files} 段，已加密 ${enc} 段）/ 上限 ${lim} ｜ 磁盘剩余 ${fmtBytes(s.free_bytes)}`;
+    $('#set-info').textContent = `录像目录：${s.recordings_dir} ｜ 当前占用 ${fmtBytes(s.used_bytes)}（${s.files} 段）｜ 分片时长 ${s.segment_seconds} 秒`;
+    $('#enc-info').textContent = `当前录像：已加密 ${enc} 段，待加密 ${plain} 段（正在录制的当前分片在分段结束后几秒内自动加密）。`;
+    if ($('#app-ver')) $('#app-ver').textContent = s.version ? ('v' + s.version) : '';
+  } catch (e) { /* ignore */ }
+}
+
+/* ================= 摄像头 ================= */
+function statusText(c) {
+  if (!c.enabled) return '已停用';
+  const st = c.status || {};
+  if (st.motion) return '● 移动侦测中';
+  if (st.recording) return '● 录制中';
+  return '离线';
+}
+function statusClass(c) {
+  if (!c.enabled) return 'disabled';
+  const st = c.status || {};
+  if (st.motion) return 'motion';
+  if (st.recording) return 'rec';
+  return 'off';
+}
+function arrowSvg(deg) {
+  return `<svg viewBox="0 0 24 24" style="transform:rotate(${deg}deg)"><path d="M12 4.5l6.5 8.2h-3.8v6.8h-5.4v-6.8H5.5z" fill="currentColor"/></svg>`;
+}
+function padButtons() {
+  if (!can('ptz')) return '';
+  const cells = [
+    ['up-left', 315], ['up', 0], ['up-right', 45],
+    ['left', 270], ['stop', 0], ['right', 90],
+    ['down-left', 225], ['down', 180], ['down-right', 135],
+  ];
+  const grid = cells.map(([dir, deg]) => {
+    if (dir === 'stop') {
+      return `<button type="button" class="ptz-btn stop" data-dir="stop" title="停止"><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="3" fill="currentColor"/></svg></button>`;
+    }
+    return `<button type="button" class="ptz-btn" data-dir="${dir}" title="${dir}">${arrowSvg(deg)}</button>`;
+  }).join('');
+  const zoom = `<button type="button" class="ptz-btn" data-dir="zoom_out" title="缩小">−</button>`
+             + `<button type="button" class="ptz-btn" data-dir="zoom_in" title="放大">＋</button>`;
+  const home = `<button type="button" class="ptz-btn ptz-home" data-dir="home" title="点击恢复原位；长按把当前位置设为原位">↺ 原位</button>`;
+  return `<div class="ptz-grid">${grid}</div><div class="ptz-zoom">${zoom}</div>${home}`;
+}
+function cardHtml(c) {
+  return `<div class="card" data-cid="${c.id}">
+    <div class="thumb" data-ptz-cid="${c.id}">
+      <video class="preview ${c.live ? '' : 'hidden'}" muted playsinline autoplay></video>
+      <img class="preview-fallback hidden" alt="">
+      <div class="no-preview ${c.live ? 'hidden' : ''}"><span>暂无画面</span><span class="np-err"></span></div>
+      <span class="pill">…</span>
+      <button type="button" class="snd-btn" data-snd="${c.id}" title="声音开关">🔇</button>
+      ${can('ptz') ? `<div class="ptz-pad">${padButtons()}</div>` : ''}
+    </div>
+    <div class="info">
+      <div class="name">${esc(c.name)}</div>
+      <div class="url">${esc(c.rtsp_masked)}</div>
+      ${c.sub_rtsp_masked ? `<div class="url">子码流：${esc(c.sub_rtsp_masked)}</div>` : ''}
+      <div class="actions">
+        ${can('live') ? `<button onclick="openWatchSingle(${c.id})">⛶ 全屏</button>` : ''}
+        ${can('cameras') ? `<button onclick="editCam(${c.id})">编辑</button>
+        <button onclick="showLog(${c.id})">日志</button>
+        <button class="danger" onclick="delCam(${c.id})">删除</button>` : ''}
+      </div>
+    </div>
+  </div>`;
+}
+/* ---- 低延迟实时预览：WebSocket(fMP4) + MSE，支持音频；不支持 MSE 时回退到 JPEG 轮询 ---- */
+const livePlayers = new Map(); // key -> MseLive
+
+function mseCodecFromInit(buf) {
+  const u = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+  let s = '';
+  for (let i = 0; i < u.length; i++) s += String.fromCharCode(u[i]);
+  const codecs = [];
+  const idx = s.indexOf('avcC');
+  if (idx >= 0 && idx + 8 <= u.length) {
+    const hex = b => b.toString(16).padStart(2, '0');
+    codecs.push(`avc1.${hex(u[idx + 5])}${hex(u[idx + 6])}${hex(u[idx + 7])}`);
+  }
+  if (s.indexOf('mp4a') >= 0) codecs.push('mp4a.40.2');
+  if (!codecs.length) return 'video/mp4';
+  const full = `video/mp4; codecs="${codecs.join(', ')}"`;
+  if (MediaSource.isTypeSupported(full)) return full;
+  const videoOnly = `video/mp4; codecs="${codecs[0]}"`;
+  if (MediaSource.isTypeSupported(videoOnly)) return videoOnly;
+  return '';
+}
+
+function concatBytes(a, b) {
+  const out = new Uint8Array(a.length + b.length);
+  out.set(a, 0);
+  out.set(b, a.length);
+  return out;
+}
+
+/* fMP4 box 解析器：把 HTTP 分块流拆成 init segment 与 moof+mdat 分片 */
+class Fmp4Parser {
+  constructor() {
+    this.buf = new Uint8Array(0);
+    this.ftyp = null;
+    this.moov = null;
+    this.moof = null;
+  }
+  feed(chunk, onInit, onFrag) {
+    this.buf = this.buf.length ? concatBytes(this.buf, chunk) : chunk;
+    const dv = new DataView(this.buf.buffer, this.buf.byteOffset, this.buf.byteLength);
+    let off = 0;
+    while (this.buf.length - off >= 8) {
+      let size = dv.getUint32(off);
+      const type = String.fromCharCode(this.buf[off + 4], this.buf[off + 5], this.buf[off + 6], this.buf[off + 7]);
+      let hdr = 8;
+      if (size === 1) {
+        if (this.buf.length - off < 16) break;
+        size = dv.getUint32(off + 8) * 4294967296 + dv.getUint32(off + 12);
+        hdr = 16;
+      } else if (size === 0) {
+        off += 8;
+        continue;
+      }
+      if (size < hdr) { this.buf = new Uint8Array(0); return; }
+      if (this.buf.length - off < size) break;
+      const box = this.buf.slice(off, off + size);
+      off += size;
+      if (type === 'ftyp') {
+        this.ftyp = box;
+        this.moov = null;
+        this.moof = null;
+      } else if (type === 'moov') {
+        this.moov = box;
+        if (this.ftyp) onInit(concatBytes(this.ftyp, this.moov));
+      } else if (type === 'moof') {
+        this.moof = box;
+      } else if (type === 'mdat') {
+        const frag = this.moof ? concatBytes(this.moof, box) : box;
+        this.moof = null;
+        onFrag(frag);
+      }
+    }
+    if (off > 0) this.buf = this.buf.slice(off);
+  }
+}
+
+class MseLive {
+  constructor(video, cid, opts = {}) {
+    this.video = video;
+    this.cid = cid;
+    this.muted = opts.muted !== false;
+    this.key = opts.key || null;
+    this.stopped = false;
+    this.controller = null;
+    this.ms = null;
+    this.msUrl = null;
+    this.sb = null;
+    this.codec = '';
+    this.queue = [];
+    this.initBuf = null;
+    this.retryTimer = null;
+    this.lastPrune = 0;
+    this.onState = opts.onState || null;
+    video.muted = this.muted;
+    video.playsInline = true;
+    video.autoplay = true;
+    video.controls = false;
+    video.setAttribute('playsinline', '');
+    video.addEventListener('dblclick', ev => ev.stopPropagation());
+    this.start();
+  }
+  setMuted(m) {
+    this.muted = !!m;
+    this.video.muted = this.muted;
+    if (!this.muted) this.video.play().catch(() => {});
+  }
+  start() {
+    if (this.stopped) return;
+    if (this.controller) {
+      try { this.controller.abort(); } catch (e) {}
+      this.controller = null;
+    }
+    this.resetMse();
+    const ac = new AbortController();
+    this.controller = ac;
+    const parser = new Fmp4Parser();
+    fetch(`/api/cameras/${this.cid}/live/fmp4?t=${Date.now()}`, {
+      cache: 'no-store', credentials: 'same-origin', signal: ac.signal,
+    }).then(resp => {
+      if (this.stopped || this.controller !== ac) return;
+      if (!resp.ok) {
+        if (resp.status === 401) {
+          if (this.onState) this.onState('auth');
+          return;
+        }
+        throw new Error('HTTP ' + resp.status);
+      }
+      if (!resp.body || !resp.body.getReader) {
+        if (this.onState) this.onState('unsupported');
+        this.stop();
+        return;
+      }
+      if (this.onState) this.onState('open');
+      const reader = resp.body.getReader();
+      const readNext = () => reader.read().then(({ done, value }) => {
+        if (this.stopped || this.controller !== ac) return;
+        if (done) { this.reconnect(); return; }
+        if (value && value.length) parser.feed(value, init => this.onInit(init), frag => this.onFrag(frag));
+        readNext();
+      }).catch(err => {
+        if (this.stopped || this.controller !== ac || (ac.signal && ac.signal.aborted)) return;
+        this.reconnect();
+      });
+      readNext();
+    }).catch(err => {
+      if (this.stopped || this.controller !== ac || (ac.signal && ac.signal.aborted)) return;
+      this.reconnect();
+    });
+  }
+  reconnect() {
+    if (this.stopped) return;
+    if (this.onState) this.onState('reconnecting');
+    clearTimeout(this.retryTimer);
+    this.retryTimer = setTimeout(() => { if (!this.stopped) this.start(); }, 1500);
+  }
+  resetMse() {
+    clearTimeout(this.retryTimer); this.retryTimer = null;
+    this.queue = [];
+    this.initBuf = null;
+    this.sb = null;
+    if (this.ms) {
+      try { if (this.ms.readyState === 'open') this.ms.endOfStream(); } catch (e) {}
+    }
+    this.ms = null;
+    if (this.msUrl) {
+      try { URL.revokeObjectURL(this.msUrl); } catch (e) {}
+      this.msUrl = null;
+    }
+    try { this.video.pause(); } catch (e) {}
+    this.video.removeAttribute('src');
+    try { this.video.load(); } catch (e) {}
+  }
+  onInit(bytes) {
+    if (this.stopped) return;
+    const codec = mseCodecFromInit(bytes);
+    if (!window.MediaSource || !codec) {
+      if (this.onState) this.onState('unsupported');
+      this.stop();
+      return;
+    }
+    // 同一路流里再次收到 init（ffmpeg 重启）：重建 MSE，避免 SourceBuffer 参数不一致
+    this.resetMse();
+    this.codec = codec;
+    this.initBuf = bytes.slice();
+    const ms = new MediaSource();
+    this.ms = ms;
+    this.msUrl = URL.createObjectURL(ms);
+    this.video.src = this.msUrl;
+    ms.addEventListener('sourceopen', () => {
+      if (this.ms !== ms || this.stopped) return;
+      try {
+        const sb = ms.addSourceBuffer(this.codec);
+        sb.mode = 'segments';
+        this.sb = sb;
+        sb.addEventListener('updateend', () => this.pump());
+        sb.addEventListener('error', () => { if (!this.stopped) this.reconnect(); });
+        try {
+          sb.appendBuffer(this.initBuf);
+        } catch (e) {
+          this.reconnect();
+          return;
+        }
+        this.video.play().catch(() => {});
+      } catch (e) {
+        console.warn('MSE init failed', e);
+        this.reconnect();
+      }
+    }, { once: true });
+  }
+  onFrag(bytes) {
+    if (this.stopped || !this.ms) return;
+    this.queue.push(bytes);
+    if (this.queue.length > 60) this.queue.splice(0, this.queue.length - 30);
+    this.pump();
+  }
+  pump() {
+    if (this.stopped || !this.sb || !this.ms) return;
+    if (this.ms.readyState === 'closed') return;
+    const sb = this.sb;
+    try {
+      if (sb.updating) return;
+      if (this.queue.length) {
+        const chunk = this.queue.shift();
+        try {
+          sb.appendBuffer(chunk);
+        } catch (e) {
+          // QuotaExceeded 或 append 冲突：清理旧缓冲后重试
+          this.queue.unshift(chunk);
+          if (e && e.name === 'QuotaExceededError') this.trimBuffer(true);
+          return;
+        }
+        if (sb.updating) return;
+      }
+      this.lowLatency();
+    } catch (e) { /* ignore */ }
+  }
+  trimBuffer(force) {
+    if (!this.sb || this.sb.updating) return;
+    const v = this.video;
+    if (!v.buffered.length) return;
+    const start = v.buffered.start(0);
+    const end = v.buffered.end(v.buffered.length - 1);
+    const now = Date.now();
+    if (!force && now - this.lastPrune < 5000) return;
+    if (v.currentTime > start + 12 || force) {
+      const upTo = Math.max(start, Math.min(v.currentTime - 6, end - 4));
+      if (upTo > start + 1) {
+        try { this.sb.remove(start, upTo); this.lastPrune = now; } catch (e) {}
+      }
+    }
+  }
+  lowLatency() {
+    const v = this.video;
+    if (!v.buffered.length) return;
+    const end = v.buffered.end(v.buffered.length - 1);
+    const start = v.buffered.start(0);
+    const live = end - 0.18;
+    if (v.currentTime < start || end - v.currentTime > 1.3 || v.currentTime > end) {
+      try { v.currentTime = live; } catch (e) {}
+    }
+    if (v.paused) v.play().catch(() => {});
+    this.trimBuffer(false);
+  }
+  stop() {
+    this.stopped = true;
+    clearTimeout(this.retryTimer);
+    this.retryTimer = null;
+    if (this.controller) {
+      try { this.controller.abort(); } catch (e) {}
+      this.controller = null;
+    }
+    this.resetMse();
+    if (this.key && livePlayers.get(this.key) === this) livePlayers.delete(this.key);
+  }
+}
+
+function attachMse(video, cid, key, opts = {}) {
+  const old = livePlayers.get(key);
+  if (old) old.stop();
+  const p = new MseLive(video, cid, { ...opts, key });
+  livePlayers.set(key, p);
+  return p;
+}
+function detachPlayersByPrefix(prefix) {
+  for (const [k, p] of Array.from(livePlayers.entries())) {
+    if (k.startsWith(prefix)) p.stop();
+  }
+}
+function toggleSound(cid, btn, scope) {
+  const key = (scope || 'card') + '-' + cid;
+  const p = livePlayers.get(key);
+  if (!p) {
+    // 回退 MJPEG 模式没有音轨
+    if (btn) { btn.disabled = true; btn.title = '当前浏览器不支持 MSE 音频'; }
+    return;
+  }
+  const next = p.video.muted;
+  if (next) {
+    for (const [k, other] of livePlayers) {
+      if (other !== p) other.setMuted(true);
+    }
+    const allBtns = scope === 'pane' ? $$('#watch-body .snd-btn') : $$('.card .snd-btn');
+    allBtns.forEach(b => { b.classList.remove('on'); b.textContent = '🔇'; });
+  }
+  p.setMuted(!next);
+  if (btn) {
+    btn.classList.toggle('on', next);
+    btn.textContent = next ? '🔊' : '🔇';
+  }
+  return p;
+}
+// 卡片点击声音按钮
+$('#cam-grid').addEventListener('click', ev => {
+  const b = ev.target.closest('.snd-btn');
+  if (!b) return;
+  ev.stopPropagation();
+  toggleSound(b.dataset.snd, b, 'card');
+});
+$('#watch-body').addEventListener('click', ev => {
+  const b = ev.target.closest('.snd-btn');
+  if (!b) return;
+  ev.stopPropagation();
+  toggleSound(b.dataset.snd, b, 'pane');
+});
+
+/* ---- 不支持 MSE 时的回退：短连接轮询最新 JPEG ---- */
+function attachLiveFallback(img, cid) {
+  if (img.dataset.stream === '1' && img._timer) return;
+  img.dataset.stream = '1';
+  clearInterval(img._timer);
+  img.classList.remove('hidden');
+  const tick = async () => {
+    if (img.dataset.stream !== '1' || img._busy) return;
+    img._busy = true;
+    const ac = new AbortController();
+    const to = setTimeout(() => { try { ac.abort(); } catch (e) {} }, 2500);
+    try {
+      const r = await fetch(`/api/cameras/${cid}/frame.jpg?t=${Date.now()}`, { cache: 'no-store', signal: ac.signal });
+      if (!r.ok) throw new Error(String(r.status));
+      const blob = await r.blob();
+      if (img.dataset.stream !== '1') return;
+      const url = URL.createObjectURL(blob);
+      const old = img._objUrl;
+      img._objUrl = url;
+      img.src = url;
+      if (old) setTimeout(() => { try { URL.revokeObjectURL(old); } catch (e) {} }, 2000);
+    } catch (e) { /* 下一轮自动重试 */ }
+    finally { clearTimeout(to); img._busy = false; }
+  };
+  img._timer = setInterval(tick, 250);
+  tick();
+}
+function detachLiveFallback(img) {
+  img.dataset.stream = '';
+  clearInterval(img._timer); img._timer = null;
+  clearTimeout(img._retry);
+  img._busy = false;
+  const old = img._objUrl; img._objUrl = null;
+  if (old) setTimeout(() => { try { URL.revokeObjectURL(old); } catch (e) {} }, 0);
+  img.removeAttribute('src');
+}
+
+/* ---- 自动九宫格：≤4 路每行 2 个，5-9 路每行 3 个，10-16 路每行 4 个……并铺满可视区域高度 ---- */
+function wallCols(n) { return Math.max(2, Math.ceil(Math.sqrt(n))); }
+function refreshDevice() {
+  const detect = window.__camhubDetectDevice;
+  const d = (detect && detect()) || document.documentElement.dataset.device || 'pc';
+  const root = document.documentElement;
+  if (root.dataset.device !== d) {
+    root.classList.remove('device-phone', 'device-pad', 'device-pc');
+    root.dataset.device = d;
+    root.classList.add('device-' + d);
+  }
+  const tag = $('#device-tag');
+  if (tag) {
+    tag.textContent = d === 'phone' ? '手机' : (d === 'pad' ? '平板' : '电脑');
+    tag.title = '已自动识别当前设备：' + tag.textContent;
+  }
+  return d;
+}
+function layoutWall() {
+  const grid = $('#cam-grid');
+  if (!grid || state.tab !== 'cams') return;
+  const device = document.documentElement.dataset.device || 'pc';
+  const n = state.cams.length;
+  if (!n) { grid.style.height = ''; return; }
+  const width = grid.clientWidth || window.innerWidth;
+  if (device === 'phone') {
+    grid.style.setProperty('--cols', wallCols(n));
+    grid.style.height = '';
+    return;
+  }
+  if (device === 'pad') {
+    let cols = wallCols(n);
+    while (cols > 1 && width / cols < 200) cols--;
+    grid.style.setProperty('--cols', cols);
+    grid.style.height = '';
+    return;
+  }
+  let cols = wallCols(n);
+  while (cols > 1 && width / cols < 240) cols--;
+  grid.style.setProperty('--cols', cols);
+  const top = grid.getBoundingClientRect().top + window.scrollY;
+  const h = Math.max(260, Math.floor(window.innerHeight - top - 14));
+  if (grid.style.height !== h + 'px') grid.style.height = h + 'px';
+}
+function bindMediaRatio(card, media, kind) {
+  if (!card || !media) return;
+  const apply = () => {
+    const w = kind === 'video' ? media.videoWidth : media.naturalWidth;
+    const h = kind === 'video' ? media.videoHeight : media.naturalHeight;
+    if (w > 0 && h > 0) {
+      card.style.setProperty('--ar', w + ' / ' + h);
+      card.dataset.ratio = (w / h).toFixed(4);
+    }
+  };
+  if (media.dataset.ratioBound !== '1') {
+    media.dataset.ratioBound = '1';
+    media.addEventListener(kind === 'video' ? 'loadedmetadata' : 'load', apply);
+    if (kind === 'video') media.addEventListener('resize', apply);
+  }
+  apply();
+}
+function renderCams(cams) {
+  const grid = $('#cam-grid');
+  const ids = cams.map(c => c.id).join(',');
+  if (grid.dataset.ids !== ids || grid.dataset.dirty === '1') {
+    detachPlayersByPrefix('card-');
+    grid.innerHTML = cams.map(cardHtml).join('');
+    grid.dataset.ids = ids;
+    grid.dataset.dirty = '0';
+    if (state.tab === 'cams') { layoutWall(); requestAnimationFrame(layoutWall); }
+  }
+  $('#cam-empty').classList.toggle('hidden', cams.length > 0);
+  for (const c of cams) {
+    const el = grid.querySelector(`[data-cid="${c.id}"]`);
+    if (!el) continue;
+    const video = el.querySelector('video.preview');
+    const fb = el.querySelector('img.preview-fallback');
+    const np = el.querySelector('.no-preview');
+    bindMediaRatio(el, video, 'video');
+    bindMediaRatio(el, fb, 'img');
+    const key = 'card-' + c.id;
+    if (c.live) {
+      if (!livePlayers.has(key)) {
+        if (window.MediaSource) {
+          fb.classList.add('hidden');
+          video.classList.remove('hidden');
+          attachMse(video, c.id, key, {
+            muted: true,
+            onState: st => {
+              if (st === 'unsupported') {
+                video.classList.add('hidden');
+                attachLiveFallback(fb, c.id);
+              }
+            },
+          });
+        } else {
+          video.classList.add('hidden');
+          attachLiveFallback(fb, c.id);
+        }
+      }
+      video.classList.remove('hidden'); np.classList.add('hidden');
+    } else {
+      const p = livePlayers.get(key);
+      if (p) p.stop();
+      detachLiveFallback(fb);
+      video.classList.add('hidden'); fb.classList.add('hidden'); np.classList.remove('hidden');
+      np.querySelector('.np-err').textContent = c.last_error
+        ? ('最近错误：' + c.last_error)
+        : (c.enabled ? '等待画面…' : '已停用');
+    }
+    const pill = el.querySelector('.pill');
+    pill.className = 'pill ' + statusClass(c);
+    pill.textContent = statusText(c);
+  }
+}
+async function loadCams() {
+  try {
+    const d = await api('/api/cameras');
+    state.cams = d.cameras;
+    if (can('live')) {
+      renderCams(state.cams);
+    } else {
+      detachPlayersByPrefix('card-');
+      const grid = $('#cam-grid');
+      grid.innerHTML = '';
+      grid.dataset.ids = '';
+      $('#cam-empty').classList.add('hidden');
+    }
+    fillCamSelects();
+  } catch (e) { /* ignore polling errors */ }
+}
+function fillCamSelects() {
+  for (const sel of [$('#rec-cam'), $('#ev-cam')]) {
+    if (!sel) continue;
+    const cur = sel.value;
+    const all = sel.id === 'ev-cam';
+    const opts = (all ? '<option value="">全部</option>' : '') +
+      state.cams.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
+    if (sel.dataset.sig !== opts) {
+      sel.innerHTML = opts;
+      sel.dataset.sig = opts;
+      if (cur && [...sel.options].some(o => o.value === cur)) sel.value = cur;
+    }
+  }
+}
+
+function openForm(cam) {
+  if (!can('cameras')) { toast('当前账户没有「摄像头管理」权限'); return; }
+  state.editing = cam ? cam.id : null;
+  $('#form-title').textContent = cam ? '编辑摄像头' : '添加摄像头';
+  $('#f-name').value = cam ? cam.name : '';
+  $('#f-url').value = '';
+  $('#f-url').required = !cam;
+  $('#f-url').placeholder = cam
+    ? `留空表示不修改（当前：${cam.rtsp_masked || '已隐藏'}）`
+    : 'rtsp://用户名:密码@192.168.1.50:554/Streaming/Channels/101';
+  const hasSub = !!(cam && cam.sub_rtsp_masked);
+  const hasOnvif = !!(cam && cam.onvif_masked);
+  $('#f-sub-url').value = '';
+  $('#f-sub-url').placeholder = hasSub
+    ? `留空表示不修改（当前：${cam.sub_rtsp_masked}）`
+    : '选填：移动侦测用的子码流 RTSP 地址';
+  $('#f-sub-clear').checked = false;
+  $('#f-sub-clear-wrap').classList.toggle('hidden', !hasSub);
+  $('#f-onvif').value = '';
+  $('#f-onvif').placeholder = hasOnvif
+    ? `留空表示不修改（当前：${cam.onvif_masked}）`
+    : '选填：如 http://192.168.1.50:8000/onvif/device_service';
+  $('#f-onvif-clear').checked = false;
+  $('#f-onvif-clear-wrap').classList.toggle('hidden', !hasOnvif);
+  $('#f-enabled').checked = cam ? !!cam.enabled : true;
+  $('#f-record').checked = cam ? !!cam.record : true;
+  $('#f-motion').checked = cam ? !!cam.motion_enabled : true;
+  $('#f-sens').value = cam ? cam.sensitivity : 5;
+  $('#f-sens-val').textContent = $('#f-sens').value;
+  $('#cam-form').classList.remove('hidden');
+  $('#f-name').focus();
+}
+function editCam(id) {
+  const c = state.cams.find(x => x.id === id);
+  if (c) openForm(c);
+}
+async function delCam(id) {
+  if (!can('cameras')) { toast('当前账户没有「摄像头管理」权限'); return; }
+  const c = state.cams.find(x => x.id === id);
+  if (!confirm(`确定删除摄像头「${c ? c.name : id}」吗？\n\n录像文件会保留（可在设置里手动清理）。`)) return;
+  try {
+    await api(`/api/cameras/${id}`, { method: 'DELETE' });
+    toast('已删除');
+    await loadCams();
+  } catch (e) { alert('删除失败：' + e.message); }
+}
+async function showLog(id) {
+  if (!can('cameras')) { toast('当前账户没有「摄像头管理」权限'); return; }
+  try {
+    const d = await api(`/api/cameras/${id}/log`);
+    const ov = document.createElement('div');
+    ov.className = 'overlay';
+    ov.innerHTML = `<button class="close">✕</button><pre></pre>`;
+    ov.querySelector('pre').textContent = d.log || '(暂无日志)';
+    ov.addEventListener('click', ev => { if (ev.target === ov || ev.target.classList.contains('close')) ov.remove(); });
+    document.body.appendChild(ov);
+  } catch (e) { alert('读取日志失败：' + e.message); }
+}
+
+/* ================= 云台控制（PTZ） ================= */
+async function ptz(cid, dir) {
+  try {
+    return await api(`/api/cameras/${cid}/ptz`, {
+      method: 'POST',
+      body: JSON.stringify({ direction: dir, speed: 0.3, duration: 0.5 }),
+    });
+  } catch (e) {
+    toast('云台控制失败：' + String(e.message || e).replace(/^Error:\s*/, ''));
+    return null;
+  }
+}
+let ptzHomeHold = null, ptzHomeLongFired = false;
+document.addEventListener('pointerdown', ev => {
+  const b = ev.target.closest('.ptz-home');
+  if (!b) return;
+  const host = b.closest('[data-ptz-cid]');
+  const cid = host && host.dataset.ptzCid;
+  if (!cid) return;
+  ptzHomeLongFired = false;
+  clearTimeout(ptzHomeHold);
+  ptzHomeHold = setTimeout(async () => {
+    ptzHomeLongFired = true;
+    const r = await ptz(cid, 'set_home');
+    if (r && r.ok) toast('当前位置已设为原位');
+  }, 800);
+});
+['pointerup', 'pointercancel', 'pointerleave'].forEach(evn => {
+  document.addEventListener(evn, () => { clearTimeout(ptzHomeHold); ptzHomeHold = null; }, true);
+});
+document.addEventListener('contextmenu', ev => {
+  if (ev.target.closest('.ptz-home')) ev.preventDefault();
+});
+document.addEventListener('click', ev => {
+  const b = ev.target.closest('.ptz-btn');
+  if (!b) return;
+  ev.preventDefault();
+  ev.stopPropagation();
+  if (b.classList.contains('ptz-home')) {
+    if (ptzHomeLongFired) { ptzHomeLongFired = false; return; }
+  }
+  const host = b.closest('[data-ptz-cid]');
+  const cid = host && host.dataset.ptzCid;
+  if (cid) ptz(cid, b.dataset.dir);
+});
+
+/* ================= 全屏 / 全画面播放 ================= */
+const watch = { open: false, ids: [] };
+
+function paneHtml(cid, muted) {
+  return `<div class="pane" data-ptz-cid="${cid}">
+    <video class="pane-video" muted playsinline autoplay></video>
+    <img class="pane-fallback hidden" alt="">
+    <div class="pane-label"></div>
+    <div class="pane-msg hidden"></div>
+    <button type="button" class="snd-btn ${muted ? '' : 'on'}" data-snd="${cid}" title="声音开关">${muted ? '🔇' : '🔊'}</button>
+    <div class="ptz-pad">${padButtons()}</div>
+  </div>`;
+}
+function watchCols(n) {
+  if (n <= 1) return 1;
+  const width = $('#watch-body').clientWidth || window.innerWidth;
+  let cols = wallCols(n);
+  while (cols > 1 && width / cols < 240) cols--;
+  return cols;
+}
+function layoutWatch() {
+  if (!watch.open) return;
+  const body = $('#watch-body');
+  const n = body.children.length;
+  if (!n) return;
+  body.style.setProperty('--cols', watchCols(n));
+}
+function detachPane(pane) {
+  const cid = pane.dataset.ptzCid;
+  if (cid) {
+    const p = livePlayers.get('pane-' + cid);
+    if (p) p.stop();
+    const fb = pane.querySelector('.pane-fallback');
+    if (fb) detachLiveFallback(fb);
+  }
+  const v = pane.querySelector('video');
+  if (v) { try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {} }
+}
+function setPane(pane, cid, opts = {}) {
+  const video = pane.querySelector('video');
+  const fb = pane.querySelector('.pane-fallback');
+  const label = pane.querySelector('.pane-label');
+  const msg = pane.querySelector('.pane-msg');
+  const snd = pane.querySelector('.snd-btn');
+  pane.dataset.ptzCid = cid ? String(cid) : '';
+  const cam = state.cams.find(c => String(c.id) === String(cid));
+  label.textContent = cam ? cam.name : '';
+  if (snd) snd.style.display = cid ? '' : 'none';
+  if (!cid) {
+    msg.classList.remove('hidden');
+    msg.textContent = '未选择摄像头';
+    return;
+  }
+  if (cam && !cam.enabled) {
+    msg.classList.remove('hidden');
+    msg.textContent = '已停用';
+    return;
+  }
+  msg.classList.remove('hidden');
+  msg.textContent = '连接实时画面…';
+  const startFallback = () => {
+    video.classList.add('hidden');
+    fb.classList.remove('hidden');
+    const url = `/api/cameras/${cid}/stream.mjpg`;
+    fb.dataset.stream = '1';
+    fb.onload = () => { msg.classList.add('hidden'); };
+    fb.onerror = () => {
+      if (fb.dataset.stream !== '1') return;
+      msg.classList.remove('hidden');
+      msg.textContent = '画面中断，正在重连…';
+      fb._retry = setTimeout(() => {
+        if (fb.dataset.stream === '1') fb.src = `${url}?t=${Date.now()}`;
+      }, 2500);
+    };
+    fb.src = `${url}?t=${Date.now()}`;
+    if (snd) { snd.disabled = true; snd.title = '当前浏览器不支持 MSE 音频'; }
+  };
+  if (!window.MediaSource) {
+    startFallback();
+    return;
+  }
+  fb.classList.add('hidden');
+  video.classList.remove('hidden');
+  attachMse(video, cid, 'pane-' + cid, {
+    muted: !!opts.muted,
+    onState: st => {
+      if (st === 'open') msg.classList.add('hidden');
+      else if (st === 'unsupported') startFallback();
+      else if (st === 'auth') { msg.classList.remove('hidden'); msg.textContent = '登录已过期，请刷新页面重新登录'; }
+      else if (st === 'reconnecting') { msg.classList.remove('hidden'); msg.textContent = '画面中断，正在重连…'; }
+    },
+  });
+}
+function openWatch(ids) {
+  if (!state.cams.length) { toast('还没有摄像头'); return; }
+  const list = (ids && ids.length) ? ids.filter(Boolean) : state.cams.map(c => c.id);
+  if (!list.length) { toast('还没有摄像头'); return; }
+  watch.open = true;
+  watch.ids = list;
+  const box = $('#watch');
+  box.classList.remove('hidden');
+  $('#watch-title').textContent = list.length === 1 ? '全屏播放' : `全画面全屏播放（${list.length} 路）`;
+  const body = $('#watch-body');
+  detachPlayersByPrefix('pane-');
+  body.innerHTML = list.map(cid => paneHtml(cid, list.length > 1)).join('');
+  layoutWatch();
+  body.querySelectorAll('.pane').forEach(p => setPane(p, p.dataset.ptzCid, { muted: list.length > 1 }));
+  requestAnimationFrame(layoutWatch);
+  try {
+    if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+      document.documentElement.requestFullscreen().catch(() => {});
+    }
+  } catch (e) { /* ignore */ }
+}
+function openWatchSingle(cid) {
+  openWatch([cid]);
+}
+function openWatchAll() {
+  openWatch(state.cams.map(c => c.id));
+}
+function closeWatch() {
+  if (!watch.open) return;
+  watch.open = false;
+  $('#watch').classList.add('hidden');
+  $$('#watch-body .pane').forEach(detachPane);
+  detachPlayersByPrefix('pane-');
+  $('#watch-body').innerHTML = '';
+  try {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  } catch (e) { /* ignore */ }
+}
+$('#btn-dual').addEventListener('click', openWatchAll);
+$('#w-close').addEventListener('click', closeWatch);
+document.addEventListener('fullscreenchange', () => {
+  if (!document.fullscreenElement && watch.open) closeWatch();
+});
+document.addEventListener('keydown', ev => {
+  if (ev.key === 'Escape' && watch.open) closeWatch();
+});
+window.addEventListener('resize', layoutWatch);
+$('#watch-body').addEventListener('dblclick', ev => {
+  if (ev.target.closest('.ptz-pad')) return;
+  closeWatch();
+});
+
+$('#btn-add').addEventListener('click', () => openForm(null));
+$('#btn-cancel').addEventListener('click', () => { $('#cam-form').classList.add('hidden'); state.editing = null; });
+$('#f-sens').addEventListener('input', () => { $('#f-sens-val').textContent = $('#f-sens').value; });
+$('#cam-form').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const rawUrl = $('#f-url').value.trim();
+  const needUrl = !state.editing || rawUrl;
+  if (needUrl) {
+    try {
+      const u = new URL(rawUrl);
+      if (!u.pathname || u.pathname === '/') {
+        if (!confirm('这条 RTSP 地址只有 IP 和端口、没有码流路径，多数摄像头会返回 404/401，导致看不到画面。\n\n建议点“扫描局域网 ONVIF 设备”并填摄像头账号密码，直接读取真实 RTSP 地址。\n\n仍然保存吗？')) return;
+      }
+    } catch (e) { alert('RTSP 地址格式不正确，示例：rtsp://用户名:密码@192.168.1.50:554/Streaming/Channels/101'); return; }
+  }
+  const body = {
+    name: $('#f-name').value.trim(),
+    enabled: $('#f-enabled').checked,
+    record: $('#f-record').checked,
+    motion_enabled: $('#f-motion').checked,
+    sensitivity: Number($('#f-sens').value),
+  };
+  if (rawUrl) body.rtsp_url = rawUrl;
+  const rawSub = $('#f-sub-url').value.trim();
+  if (rawSub) body.sub_rtsp_url = rawSub;
+  else if ($('#f-sub-clear').checked) body.sub_rtsp_url = '';
+  const rawOnvif = $('#f-onvif').value.trim();
+  if (rawOnvif) body.onvif_url = rawOnvif;
+  else if ($('#f-onvif-clear').checked) body.onvif_url = '';
+  try {
+    if (state.editing) {
+      await api(`/api/cameras/${state.editing}`, { method: 'PUT', body: JSON.stringify(body) });
+      toast('已保存');
+    } else {
+      await api('/api/cameras', { method: 'POST', body: JSON.stringify(body) });
+      toast('已添加');
+    }
+    $('#cam-form').classList.add('hidden');
+    state.editing = null;
+    $('#cam-grid').dataset.dirty = '1';
+    await loadCams();
+  } catch (e) { alert('保存失败：' + e.message); }
+});
+
+/* ================= ONVIF 扫描 ================= */
+$('#btn-discover').addEventListener('click', () => {
+  $('#disc-form').classList.remove('hidden');
+  $('#discover-results').classList.add('hidden');
+  $('#d-user').focus();
+});
+$('#btn-disc-cancel').addEventListener('click', () => { $('#disc-form').classList.add('hidden'); });
+$('#btn-disc-go').addEventListener('click', async () => {
+  const box = $('#discover-results');
+  box.classList.remove('hidden');
+  box.innerHTML = '<span class="hint">正在扫描局域网 ONVIF 设备并读取码流地址（约 5 秒）…</span>';
+  try {
+    const payload = { username: $('#d-user').value.trim(), password: $('#d-pass').value };
+    const d = await api('/api/discover', { method: 'POST', body: JSON.stringify(payload) });
+    state.discDevices = d.devices;
+    let html = '';
+    if (d.error) html += `<div class="hint" style="color:var(--red)">${esc(d.error)}</div>`;
+    if (!d.devices.length) {
+      html += `<div class="hint" style="margin-top:6px">没有发现设备。若页面提示组播失败，请把容器网络类型改为 <b>Host</b> 后重试。</div>`;
+    } else {
+      html += d.devices.map((dev, di) => {
+        let sh = '';
+        if (dev.streams && dev.streams.length) {
+          sh = dev.streams.map((st, si) => `<div class="disc-stream">
+            <span class="hint">${esc(st.name || st.token)}</span>
+            <code>${esc(st.uri)}</code>
+            <button type="button" onclick="fillStream(${di},${si},'main')">填入主码流</button>
+            <button type="button" onclick="fillStream(${di},${si},'sub')">填入子码流</button>
+          </div>`).join('');
+        } else if (dev.stream_error) {
+          sh = `<div class="disc-stream"><span class="hint" style="color:var(--red)">未获取码流：${esc(dev.stream_error)}</span></div>`;
+        } else {
+          sh = `<div class="disc-stream"><span class="hint">未返回码流地址，可先“仅填 IP”再手动补全</span></div>`;
+        }
+        return `<div class="disc-item">
+          <code>${esc(dev.ip)}</code><b>${esc(dev.name)}</b>
+          <span class="hint">${esc((dev.xaddrs && dev.xaddrs[0]) || '')}</span>
+          <button type="button" onclick="fillDiscover(${di})">仅填 IP</button>
+          ${sh}
+        </div>`;
+      }).join('');
+    }
+    box.innerHTML = html;
+  } catch (e) { box.innerHTML = `<span class="hint" style="color:var(--red)">扫描失败：${esc(e.message)}</span>`; }
+});
+function fillDiscover(di) {
+  const dev = (state.discDevices || [])[di] || {};
+  const ip = dev.ip || '';
+  if ($('#cam-form').classList.contains('hidden')) openForm(null);
+  $('#f-url').value = `rtsp://${ip}:554/`;
+  if (dev.xaddrs && dev.xaddrs[0] && !$('#f-onvif').value.trim()) $('#f-onvif').value = dev.xaddrs[0];
+  $('#f-url').focus();
+  toast('已填入 IP 和 ONVIF 地址，请补全 RTSP 地址（用户名密码和码流路径）');
+}
+function fillStream(di, si, target) {
+  const dev = (state.discDevices || [])[di];
+  if (!dev || !dev.streams || !dev.streams[si]) return;
+  const st = dev.streams[si];
+  if ($('#cam-form').classList.contains('hidden')) openForm(null);
+  if (dev.xaddrs && dev.xaddrs[0] && !$('#f-onvif').value.trim()) $('#f-onvif').value = dev.xaddrs[0];
+  if (target === 'sub') {
+    $('#f-sub-url').value = st.uri;
+    $('#f-sub-clear').checked = false;
+    toast('已填入子码流地址，请确认后保存');
+    return;
+  }
+  $('#f-url').value = st.uri;
+  $('#f-name').value = (dev.name && dev.name !== dev.ip) ? `${dev.name}·${st.name || st.token}` : `${dev.ip}·${st.name || st.token}`;
+  toast('已填入主码流地址，请确认后保存');
+}
+
+/* ================= 录像回放 ================= */
+$('#rec-cam').addEventListener('change', () => { state.recCam = $('#rec-cam').value; loadDates(); });
+$('#rec-date').addEventListener('change', () => { state.recDate = $('#rec-date').value; loadRecordings(); });
+
+/** 每次进入「录像回放」都要求先输入回放密码；离开时自动锁定并清空画面。 */
+async function enterRecTab() {
+  state.playUnlocked = false;
+  $('#rec-body').classList.add('hidden');
+  $('#rec-lock').classList.remove('hidden');
+  $('#rec-lock-err').textContent = '';
+  $('#rec-lock-pass').value = '';
+  $('#rec-lock-sub').textContent = '请输入回放密码后查看录像';
+  $('#rec-lock-form').classList.remove('hidden');
+  $('#rec-go-set-row').classList.add('hidden');
+  try {
+    const s = await api('/api/playback/status');
+    if (state.tab !== 'rec') return;
+    if (!s.configured) {
+      $('#rec-lock-sub').textContent = can('settings')
+        ? '尚未设置回放密码，请先在「设置」中设置回放密码。'
+        : '尚未设置回放密码，请联系管理员在网页「设置」中配置。';
+      $('#rec-lock-form').classList.add('hidden');
+      $('#rec-go-set-row').classList.toggle('hidden', !can('settings'));
+      return;
+    }
+    setTimeout(() => { if (!$('#rec-lock').classList.contains('hidden')) $('#rec-lock-pass').focus(); }, 50);
+  } catch (e) {
+    $('#rec-lock-err').textContent = '读取回放状态失败：' + e.message;
+  }
+}
+function lockPlaybackView() {
+  state.playUnlocked = false;
+  document.querySelectorAll('.tj-overlay').forEach(el => el.remove());
+  const v = $('#player');
+  try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {}
+  state.recItems = []; state.recIdx = -1; state.recTimeline = null;
+  state.tlSpan = 86400; state.tlStart = 0;
+  $('#rec-list').innerHTML = '';
+  $('#rec-summary').textContent = '';
+  $('#tl-bar').innerHTML = '';
+  $('#tl-ticks').innerHTML = '';
+  $('#tl-info').textContent = '';
+  $('#player-title').textContent = '点击右侧录像开始播放';
+  api('/api/playback/lock', { method: 'POST' }).catch(() => {});
+}
+$('#rec-lock-form').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const err = $('#rec-lock-err');
+  const pw = $('#rec-lock-pass').value;
+  err.textContent = '';
+  if (!pw) { err.textContent = '请输入回放密码'; return; }
+  const btn = $('#rec-lock-submit');
+  btn.disabled = true;
+  try {
+    await api('/api/playback/unlock', { method: 'POST', body: JSON.stringify({ password: pw }) });
+    state.playUnlocked = true;
+    $('#rec-lock-pass').value = '';
+    $('#rec-lock').classList.add('hidden');
+    $('#rec-body').classList.remove('hidden');
+    fillCamSelects();
+    if (!$('#rec-cam').value && state.cams.length) $('#rec-cam').value = state.cams[0].id;
+    loadDates();
+  } catch (e) {
+    err.textContent = String(e.message || e).replace(/^\d{3}\s*/, '');
+    $('#rec-lock-pass').select();
+  } finally { btn.disabled = false; }
+});
+$('#rec-goto-settings').addEventListener('click', () => switchTab('settings'));
+
+async function loadDates() {
+  const cid = $('#rec-cam').value;
+  const dateSel = $('#rec-date');
+  if (!cid) { dateSel.innerHTML = ''; $('#rec-list').innerHTML = ''; return; }
+  try {
+    const d = await api(`/api/recordings/dates?camera_id=${cid}`);
+    if (!d.dates.length) {
+      dateSel.innerHTML = '<option value="">无录像</option>';
+      $('#rec-list').innerHTML = '<div class="hint" style="padding:12px">该摄像头还没有录像</div>';
+      $('#rec-summary').textContent = '';
+      $('#tl-bar').innerHTML = ''; $('#tl-ticks').innerHTML = ''; $('#tl-info').textContent = ''; state.recTimeline = null;
+      return;
+    }
+    const cur = dateSel.value;
+    dateSel.innerHTML = d.dates.map(x =>
+      `<option value="${x.date}">${x.date.slice(0,4)}-${x.date.slice(4,6)}-${x.date.slice(6,8)}（${x.count} 段，${fmtBytes(x.size)}）</option>`).join('');
+    if ([...dateSel.options].some(o => o.value === cur)) dateSel.value = cur;
+    loadRecordings();
+  } catch (e) { toast('读取日期失败：' + e.message); }
+}
+async function loadRecordings() {
+  const cid = $('#rec-cam').value;
+  const date = $('#rec-date').value;
+  const list = $('#rec-list');
+  if (!cid) return;
+  try {
+    const d = await api(`/api/recordings?camera_id=${cid}${date ? '&date=' + date : ''}`);
+    // 按时间从早到晚排序，方便从头连续回放
+    // 按时间从早到晚排序，列表与播放都用同一份升序数组，保证行号、列表顺序与正在播放的片段一致
+    state.recItems = d.recordings.slice().sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+    state.recIdx = -1;
+    const total = state.recItems.reduce((a, b) => a + b.size, 0);
+    $('#rec-summary').textContent = `共 ${state.recItems.length} 段，${fmtBytes(total)}`;
+    if (!state.recItems.length) {
+      list.innerHTML = '<div class="hint" style="padding:12px">无录像</div>';
+      $('#tl-bar').innerHTML = ''; $('#tl-ticks').innerHTML = ''; $('#tl-info').textContent = ''; state.recTimeline = null;
+      return;
+    }
+    loadTimeline(cid, date);
+    list.innerHTML = state.recItems.map((r, i) => {
+      const hh = r.time.slice(0,2), mm = r.time.slice(2,4), ss = r.time.slice(4,6);
+      return `<div class="item" data-i="${i}">
+        <span class="t">${hh}:${mm}:${ss}</span>
+        <span class="hint">${r.date.slice(4,6)}-${r.date.slice(6,8)}</span>
+        <span class="sz">${fmtBytes(r.size)}</span>
+      </div>`;
+    }).join('');
+    list.querySelectorAll('.item').forEach(el => el.addEventListener('click', () => playRec(Number(el.dataset.i), el)));
+    if ($('#rec-auto').checked) {
+      playRec(0);
+    } else {
+      const v = $('#player'); v.pause(); v.removeAttribute('src'); v.load();
+      $('#player-title').textContent = '点击右侧录像开始播放';
+    }
+  } catch (e) { toast('读取录像失败：' + e.message); }
+}
+function hms(sec) {
+  sec = Math.max(0, Math.min(86400, Math.round(sec || 0)));
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  return [h, m, s].map(v => String(v).padStart(2, '0')).join(':');
+}
+function parseHms(str) {
+  const m = String(str || '').trim().match(/^(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?$/);
+  if (!m) return null;
+  const h = Number(m[1]), mi = Number(m[2]), se = Number(m[3] || 0);
+  if (h > 23 || mi > 59 || se > 59) return null;
+  return h * 3600 + mi * 60 + se;
+}
+async function loadTimeline(cid, date) {
+  const bar = $('#tl-bar');
+  if (!cid || !date) { bar.innerHTML = ''; $('#tl-ticks').innerHTML = ''; $('#tl-info').textContent = ''; state.recTimeline = null; return; }
+  try {
+    const tl = await api(`/api/recordings/timeline?camera_id=${cid}&date=${date}`);
+    state.recTimeline = tl;
+    state.tlSpan = 86400;
+    state.tlStart = 0;
+    renderTimeline();
+    $('#tl-info').textContent = `共 ${tl.segments.length} 段，${tl.events.length} 个事件`;
+  } catch (e) {
+    bar.innerHTML = '';
+    $('#tl-ticks').innerHTML = '';
+    $('#tl-info').textContent = '时间轴加载失败：' + e.message;
+  }
+}
+const TL_MIN_SPAN = 300; // 最小时间窗口 5 分钟
+function tlTickStep(span) {
+  if (span > 43200) return 21600;
+  if (span > 21600) return 10800;
+  if (span > 10800) return 3600;
+  if (span > 3600) return 1800;
+  if (span > 1800) return 900;
+  if (span > 600) return 300;
+  return 120;
+}
+function fmtSpan(sec) {
+  if (sec >= 3600) {
+    const h = sec / 3600;
+    return (Math.abs(h - Math.round(h)) < 0.01 ? Math.round(h) : h.toFixed(1)) + ' 小时';
+  }
+  return Math.round(sec / 60) + ' 分钟';
+}
+function tlClampStart(v, span) {
+  return Math.max(0, Math.min(86400 - span, v));
+}
+function tlPct(sec) {
+  return (sec - state.tlStart) / state.tlSpan * 100;
+}
+function tlRenderTicks() {
+  const wrap = $('#tl-ticks');
+  if (!wrap) return;
+  const span = state.tlSpan, start = state.tlStart, end = start + span;
+  const step = tlTickStep(span);
+  const withSec = span <= 600;
+  const first = Math.ceil((start - 0.001) / step) * step;
+  let html = '';
+  for (let t = first; t <= end + 0.5; t += step) {
+    let pct = (t - start) / span * 100;
+    pct = Math.max(0, Math.min(100, pct));
+    let label;
+    if (withSec) {
+      const s = Math.round(t), hh = Math.floor(s / 3600), mm = Math.floor((s % 3600) / 60), ss = s % 60;
+      label = [hh, mm, ss].map(v => String(v).padStart(2, '0')).join(':');
+    } else {
+      const s = Math.round(t), hh = Math.floor(s / 3600), mm = Math.floor((s % 3600) / 60);
+      label = [hh, mm].map(v => String(v).padStart(2, '0')).join(':');
+    }
+    const tx = pct <= 0 ? '0' : (pct >= 100 ? '-100%' : '-50%');
+    html += `<span class="tl-tick" style="left:${pct}%;transform:translateX(${tx})">${label}</span>`;
+  }
+  wrap.innerHTML = html;
+}
+function renderTimeline() {
+  const tl = state.recTimeline;
+  const bar = $('#tl-bar');
+  if (!tl || !bar) return;
+  const span = state.tlSpan, start = state.tlStart;
+  const barEl = bar;
+  barEl.classList.toggle('zoomed', span < 86399.5);
+  barEl.innerHTML = '';
+  for (const seg of tl.segments) {
+    if (seg.end_sec < start || seg.start_sec > start + span) continue;
+    const l = Math.max(0, tlPct(seg.start_sec));
+    const r = Math.min(100, tlPct(seg.end_sec));
+    if (r <= 0 || l >= 100) continue;
+    const d = document.createElement('div');
+    d.className = 'tl-seg';
+    d.dataset.file = seg.file;
+    d.style.left = l + '%';
+    d.style.width = Math.max(0.08, r - l) + '%';
+    d.title = `${hms(seg.start_sec)} - ${hms(seg.end_sec)}（${fmtBytes(seg.size)}）`;
+    d.addEventListener('click', ev => {
+      ev.stopPropagation();
+      if (state.tlDidPan) { state.tlDidPan = false; return; }
+      const idx = state.recItems.findIndex(r => r.file === seg.file);
+      if (idx >= 0) playRec(idx);
+    });
+    barEl.appendChild(d);
+  }
+  for (const evt of tl.events) {
+    if (evt.end_sec < start || evt.start_sec > start + span) continue;
+    const l = Math.max(0, tlPct(evt.start_sec));
+    const r = Math.min(100, tlPct(evt.end_sec));
+    if (r <= 0 || l >= 100) continue;
+    const d = document.createElement('div');
+    d.className = 'tl-ev';
+    d.style.left = l + '%';
+    d.style.width = Math.max(0.12, r - l) + '%';
+    d.title = `移动侦测 ${hms(evt.start_sec)} - ${hms(evt.end_sec)}（点击定位播放）`;
+    d.addEventListener('click', ev => {
+      ev.stopPropagation();
+      if (state.tlDidPan) { state.tlDidPan = false; return; }
+      playRecForTime(evt.start_sec);
+    });
+    barEl.appendChild(d);
+  }
+  const cur = document.createElement('div');
+  cur.className = 'tl-cursor'; cur.id = 'tl-cursor';
+  barEl.appendChild(cur);
+  tlRenderTicks();
+  const sc = $('#tl-scale');
+  if (sc) sc.textContent = fmtSpan(span);
+  updateTimelineCursor();
+}
+function tlZoom(factor, anchorRatio) {
+  const oldSpan = state.tlSpan;
+  const ratio = Math.max(0, Math.min(1, anchorRatio == null ? 0.5 : anchorRatio));
+  const anchorSec = state.tlStart + ratio * oldSpan;
+  const newSpan = Math.max(TL_MIN_SPAN, Math.min(86400, oldSpan / factor));
+  if (Math.abs(newSpan - oldSpan) < 0.01) return;
+  state.tlSpan = newSpan;
+  state.tlStart = tlClampStart(anchorSec - ratio * newSpan, newSpan);
+  state.tlUserAt = Date.now();
+  renderTimeline();
+}
+function playRecForTime(sec) {
+  const tl = state.recTimeline;
+  if (!tl || !tl.segments.length) return;
+  let seg = tl.segments.find(x => sec >= x.start_sec && sec < x.end_sec);
+  if (!seg) seg = tl.segments.slice().reverse().find(x => x.start_sec <= sec) || tl.segments[0];
+  const idx = state.recItems.findIndex(r => r.file === seg.file);
+  if (idx < 0) return;
+  playRec(idx);
+  const offset = Math.max(0, Math.min(sec - seg.start_sec, Math.max(0, seg.end_sec - seg.start_sec - 1)));
+  if (offset > 0.2) {
+    const v = $('#player');
+    const seek = () => { try { v.currentTime = offset; } catch (e) {} };
+    if (v.readyState >= 1) setTimeout(seek, 80);
+    else v.addEventListener('loadedmetadata', seek, { once: true });
+  }
+}
+function updateTimelineCursor() {
+  const tl = state.recTimeline, v = $('#player');
+  const cur = $('#tl-cursor');
+  if (!tl || !cur) return;
+  const r = state.recItems[state.recIdx];
+  const seg = r && tl.segments.find(x => x.file === r.file);
+  if (!seg) { cur.style.display = 'none'; return; }
+  const sec = Math.min(86400, seg.start_sec + (v.currentTime || 0));
+  // 放大视图下播放进度离开窗口时自动跟随（用户刚缩放过/拖动过时暂不打扰）
+  if (state.tlSpan < 86399.5 && (sec < state.tlStart || sec > state.tlStart + state.tlSpan)
+      && Date.now() - state.tlUserAt > 4000) {
+    state.tlStart = tlClampStart(sec - state.tlSpan * 0.5, state.tlSpan);
+    renderTimeline();
+    return;
+  }
+  if (sec < state.tlStart || sec > state.tlStart + state.tlSpan) { cur.style.display = 'none'; return; }
+  cur.style.display = 'block';
+  cur.style.left = tlPct(sec) + '%';
+  $('#tl-bar').querySelectorAll('.tl-seg').forEach(el => el.classList.toggle('active', el.dataset.file === r.file));
+}
+$('#player').addEventListener('timeupdate', updateTimelineCursor);
+$('#tl-bar').addEventListener('click', ev => {
+  if (state.tlDidPan) { state.tlDidPan = false; return; }
+  const rect = $('#tl-bar').getBoundingClientRect();
+  if (!rect.width) return;
+  const ratio = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+  playRecForTime(Math.max(0, Math.min(86399, Math.round(state.tlStart + ratio * state.tlSpan))));
+});
+$('#tl-zoom-in').addEventListener('click', () => tlZoom(1.8, 0.5));
+$('#tl-zoom-out').addEventListener('click', () => tlZoom(1 / 1.8, 0.5));
+$('#tl-zoom-reset').addEventListener('click', () => {
+  state.tlSpan = 86400; state.tlStart = 0; state.tlUserAt = Date.now(); renderTimeline();
+});
+(function initTimelineInteractions() {
+  const bar = $('#tl-bar');
+  // 鼠标滚轮 / 触控板双指捏合：以指针位置为锚点缩放
+  bar.addEventListener('wheel', ev => {
+    ev.preventDefault();
+    const rect = bar.getBoundingClientRect();
+    if (!rect.width) return;
+    const ratio = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+    const factor = ev.deltaY < 0 ? 1.25 : 0.8;
+    tlZoom(factor, ratio);
+  }, { passive: false });
+  // 指针拖拽平移（放大后）+ 双指触摸缩放
+  const ptrs = new Map();
+  let drag = null, pinch = null;
+  const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  bar.addEventListener('pointerdown', ev => {
+    if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+    try { bar.setPointerCapture(ev.pointerId); } catch (e) {}
+    ptrs.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    state.tlDidPan = false;
+    if (ptrs.size === 1) {
+      const rect = bar.getBoundingClientRect();
+      drag = { x: ev.clientX, start: state.tlStart, width: rect.width || 1, moved: false };
+      pinch = null;
+    } else if (ptrs.size === 2) {
+      const arr = [...ptrs.values()];
+      const rect = bar.getBoundingClientRect();
+      const midX = (arr[0].x + arr[1].x) / 2;
+      const ratio = Math.max(0, Math.min(1, (midX - rect.left) / (rect.width || 1)));
+      pinch = { d: Math.max(1, dist(arr[0], arr[1])), span: state.tlSpan, start: state.tlStart, anchorSec: state.tlStart + ratio * state.tlSpan };
+      drag = null;
+      state.tlUserAt = Date.now();
+    }
+  });
+  bar.addEventListener('pointermove', ev => {
+    if (!ptrs.has(ev.pointerId)) return;
+    ptrs.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    if (ptrs.size >= 2 && pinch) {
+      const arr = [...ptrs.values()];
+      const d = Math.max(1, dist(arr[0], arr[1]));
+      const rect = bar.getBoundingClientRect();
+      const midX = (arr[0].x + arr[1].x) / 2;
+      const ratio = Math.max(0, Math.min(1, (midX - rect.left) / (rect.width || 1)));
+      const newSpan = Math.max(TL_MIN_SPAN, Math.min(86400, pinch.span * pinch.d / d));
+      state.tlSpan = newSpan;
+      state.tlStart = tlClampStart(pinch.anchorSec - ratio * newSpan, newSpan);
+      state.tlUserAt = Date.now();
+      state.tlDidPan = true;
+      renderTimeline();
+      return;
+    }
+    if (drag && ptrs.size === 1) {
+      const dx = ev.clientX - drag.x;
+      if (!drag.moved && Math.abs(dx) > 4) drag.moved = true;
+      if (drag.moved && state.tlSpan < 86399.5) {
+        state.tlStart = tlClampStart(drag.start - dx / drag.width * state.tlSpan, state.tlSpan);
+        state.tlUserAt = Date.now();
+        state.tlDidPan = true;
+        renderTimeline();
+      }
+    }
+  });
+  const endPtr = ev => {
+    ptrs.delete(ev.pointerId);
+    if (ptrs.size < 2) pinch = null;
+    if (ptrs.size === 0) {
+      drag = null;
+      // click 事件紧跟 pointerup 触发；稍后清除拖拽标记，避免影响下一次点击
+      setTimeout(() => { state.tlDidPan = false; }, 60);
+    }
+  };
+  bar.addEventListener('pointerup', endPtr);
+  bar.addEventListener('pointercancel', endPtr);
+})();
+/* ===== 回放：跳转到指定时刻（转盘选择） ===== */
+function recCurrentClockSec() {
+  const tl = state.recTimeline, v = $('#player');
+  const r = state.recItems[state.recIdx];
+  const seg = r && tl && tl.segments ? tl.segments.find(x => x.file === r.file) : null;
+  if (!seg) return 0;
+  return Math.max(0, Math.min(86399, Math.floor(seg.start_sec + (v.currentTime || 0))));
+}
+function openTimeJump() {
+  if (!state.recItems.length || !state.recTimeline || !state.recTimeline.segments || !state.recTimeline.segments.length) {
+    toast('暂无可跳转的录像');
+    return;
+  }
+  document.querySelectorAll('.tj-overlay').forEach(el => el.remove());
+  const init = recCurrentClockSec();
+  const vals = [Math.floor(init / 3600), Math.floor((init % 3600) / 60), init % 60];
+  const maxs = [23, 59, 59];
+  const units = ['时', '分', '秒'];
+  const ov = document.createElement('div');
+  ov.className = 'tj-overlay';
+  ov.innerHTML = `<div class="tj-dialog" role="dialog" aria-modal="true" aria-label="跳转到指定时刻">
+    <div class="tj-title">跳转到指定时刻</div>
+    <div class="tj-wheels">${units.map((u, k) => `<div class="tj-col"><div class="tj-wheel" data-k="${k}">${Array.from({ length: maxs[k] + 1 }, (_, i) => `<div class="tj-item" data-v="${i}">${String(i).padStart(2, '0')}</div>`).join('')}</div><div class="tj-unit">${u}</div></div>`).join('')}</div>
+    <div class="tj-actions"><button type="button" data-act="cancel">取消</button><button type="button" class="primary" data-act="ok">跳转</button></div>
+  </div>`;
+  document.body.appendChild(ov);
+  const ITEM_H = 44;
+  const picked = vals.slice();
+  const wheels = [...ov.querySelectorAll('.tj-wheel')];
+  const mark = w => {
+    const k = Number(w.dataset.k);
+    const idx = Math.max(0, Math.min(maxs[k], Math.round(w.scrollTop / ITEM_H)));
+    picked[k] = idx;
+    w.querySelectorAll('.tj-item').forEach((it, i) => it.classList.toggle('on', i === idx));
+  };
+  wheels.forEach((w, k) => {
+    w.addEventListener('scroll', () => mark(w), { passive: true });
+    w.querySelectorAll('.tj-item').forEach(it => it.addEventListener('click', () => {
+      w.scrollTo({ top: Number(it.dataset.v) * ITEM_H, behavior: 'smooth' });
+    }));
+    w.scrollTop = vals[k] * ITEM_H;
+  });
+  requestAnimationFrame(() => wheels.forEach(w => {
+    const k = Number(w.dataset.k);
+    w.scrollTop = vals[k] * ITEM_H;
+    mark(w);
+  }));
+  const close = () => ov.remove();
+  ov.addEventListener('click', ev => {
+    if (ev.target === ov) { close(); return; }
+    const act = ev.target.closest('[data-act]');
+    if (!act) return;
+    if (act.dataset.act === 'cancel') { close(); return; }
+    wheels.forEach(w => mark(w));
+    const sec = picked[0] * 3600 + picked[1] * 60 + picked[2];
+    close();
+    jumpToClockSec(sec);
+  });
+  ov.addEventListener('keydown', ev => { if (ev.key === 'Escape') close(); });
+  const okBtn = ov.querySelector('[data-act="ok"]');
+  if (okBtn) setTimeout(() => { try { okBtn.focus(); } catch (e) {} }, 30);
+}
+function jumpToClockSec(sec) {
+  if (!state.recItems.length || !state.recTimeline || !state.recTimeline.segments || !state.recTimeline.segments.length) return;
+  sec = Math.max(0, Math.min(86399, Math.round(sec)));
+  if (state.tlSpan < 86399.5) {
+    state.tlStart = tlClampStart(sec - state.tlSpan / 2, state.tlSpan);
+    state.tlUserAt = Date.now();
+    renderTimeline();
+  }
+  playRecForTime(sec);
+}
+const btnTimeJump = document.querySelector('#btn-time-jump');
+if (btnTimeJump) btnTimeJump.addEventListener('click', openTimeJump);
+
+$('#btn-export').addEventListener('click', () => {
+  const cid = $('#rec-cam').value, date = $('#rec-date').value;
+  if (!cid || !date) { toast('请先选择摄像头和日期'); return; }
+  let defStart = 0, defEnd = 300;
+  if (state.recIdx >= 0 && state.recTimeline) {
+    const r = state.recItems[state.recIdx];
+    const seg = state.recTimeline.segments.find(x => x.file === r.file);
+    if (seg) { defStart = seg.start_sec; defEnd = Math.min(86400, seg.end_sec); }
+  }
+  const a = prompt('导出开始时间（HH:MM:SS）', hms(defStart));
+  if (a === null) return;
+  const b = prompt('导出结束时间（HH:MM:SS）', hms(defEnd));
+  if (b === null) return;
+  const st = parseHms(a), en = parseHms(b);
+  if (st === null || en === null) { toast('时间格式应为 HH:MM:SS，例如 08:30:00'); return; }
+  if (en <= st) { toast('结束时间必须晚于开始时间'); return; }
+  if (en - st > 6 * 3600) { toast('单次导出最长支持 6 小时'); return; }
+  toast('正在解密并拼接所选片段，请稍候…');
+  window.location.href = `/api/recordings/export?camera_id=${cid}&date=${date}&start=${st}&end=${en}`;
+});
+function playRec(i, el) {
+  const r = state.recItems[i];
+  if (!r) return;
+  state.recIdx = i;
+  const v = $('#player');
+  v.src = r.url;
+  v.play().catch(() => {});
+  $('#player-title').textContent = `正在播放（${i + 1}/${state.recItems.length}）：${r.date.slice(0,4)}-${r.date.slice(4,6)}-${r.date.slice(6,8)} ${r.time.slice(0,2)}:${r.time.slice(2,4)}:${r.time.slice(4,6)}（${fmtBytes(r.size)}）`;
+  $$('#rec-list .item').forEach(x => x.classList.remove('active'));
+  const itemEl = el || $(`#rec-list .item[data-i="${i}"]`);
+  if (itemEl) { itemEl.classList.add('active'); try { itemEl.scrollIntoView({ block: 'nearest' }); } catch (e) {} }
+}
+function nextRec() {
+  const i = (state.recIdx ?? -1) + 1;
+  if (i < state.recItems.length) playRec(i);
+  else {
+    $('#player-title').textContent = '已播放完所选日期的全部录像（按时间从早到晚）';
+    toast('已播放完全部录像');
+  }
+}
+$('#player').addEventListener('ended', () => { if ($('#rec-auto').checked) nextRec(); });
+
+/* ================= 事件 ================= */
+$('#ev-cam').addEventListener('change', () => loadEvents());
+async function loadEvents() {
+  const cid = $('#ev-cam').value;
+  try {
+    const d = await api(`/api/events?limit=120${cid ? '&camera_id=' + cid : ''}`);
+    $('#ev-empty').classList.toggle('hidden', d.events.length > 0);
+    const list = $('#ev-list');
+    list.innerHTML = d.events.map(e => {
+      const img = e.snapshot_url ? `<img src="${e.snapshot_url}" alt="" onclick="zoomImg('${e.snapshot_url}')">` : `<div style="aspect-ratio:16/9;background:#000"></div>`;
+      return `<div class="ev">
+        ${img}
+        <div class="ev-info">
+          <b>${esc(e.camera_name || ('摄像头 #' + e.camera_id))}</b>
+          ${fmtTime(e.started_at)}<br>
+          持续 ${fmtDur(e.duration)} ${e.ongoing ? '<span class="ongoing">· 进行中</span>' : ''}
+        </div>
+      </div>`;
+    }).join('');
+  } catch (e) { /* ignore polling errors */ }
+}
+function zoomImg(url) {
+  const ov = document.createElement('div');
+  ov.className = 'overlay';
+  ov.innerHTML = `<button class="close">✕</button><img src="${url}">`;
+  ov.addEventListener('click', ev => { if (ev.target === ov || ev.target.classList.contains('close')) ov.remove(); });
+  document.body.appendChild(ov);
+}
+
+
+/* ================= 设置页导航 ================= */
+function setActiveSettings(id) {
+  $$('#st-nav button').forEach(b => b.classList.toggle('active', b.dataset.st === id));
+}
+function refreshSettingsNav() {
+  const nav = $('#st-nav');
+  if (!nav) return;
+  let activeVisible = false;
+  $$('#st-nav button').forEach(b => {
+    const sec = document.getElementById(b.dataset.st);
+    const has = !!(sec && [...sec.querySelectorAll('.panel')].some(p => !p.classList.contains('hidden')));
+    b.classList.toggle('hidden', !has);
+    if (has && b.classList.contains('active')) activeVisible = true;
+  });
+  if (!activeVisible) {
+    const first = $('#st-nav button:not(.hidden)');
+    if (first) setActiveSettings(first.dataset.st);
+  }
+}
+function refreshSettings() {
+  loadAuthInfo();
+  loadStatus();
+  if (can('settings')) { loadSettings(); loadPlaybackSettings(); loadSessions(); loadAudit(); }
+  if (can('users')) loadUsers();
+  toast('设置状态已刷新');
+}
+(function initSettingsNav() {
+  const nav = $('#st-nav');
+  if (!nav) return;
+  nav.addEventListener('click', ev => {
+    const b = ev.target.closest('button[data-st]');
+    if (!b) return;
+    const sec = document.getElementById(b.dataset.st);
+    if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setActiveSettings(b.dataset.st);
+  });
+  window.addEventListener('scroll', () => {
+    if (state.tab !== 'settings') return;
+    const secs = [...document.querySelectorAll('#tab-settings .st-section')].filter(x => x.offsetParent !== null);
+    let cur = secs.length ? secs[0].id : '';
+    for (const sec of secs) {
+      if (sec.getBoundingClientRect().top <= 130) cur = sec.id;
+    }
+    if (cur) setActiveSettings(cur);
+  }, { passive: true });
+})();
+
+/* ================= 设置 ================= */
+async function loadSettings() {
+  try {
+    const s = await api('/api/settings');
+    $('#set-limit').value = s.limit_gb;
+    if ($('#set-app-notify-enabled')) $('#set-app-notify-enabled').checked = s.app_notify_enabled !== false;
+    const types = new Set(s.notify_types || []);
+    $$('.notify-type').forEach(el => { el.checked = types.has(el.value); });
+    if ($('#set-notify-sensitivity')) $('#set-notify-sensitivity').value = s.notify_sensitivity || 'medium';
+    if ($('#set-quiet-enabled')) $('#set-quiet-enabled').checked = !!s.quiet_enabled;
+    if ($('#set-quiet-start')) $('#set-quiet-start').value = s.quiet_start || '23:00';
+    if ($('#set-quiet-end')) $('#set-quiet-end').value = s.quiet_end || '07:00';
+    const st = $('#notify-app-status');
+    if (st) {
+      if (s.app_online) { st.textContent = '安卓 App 已连接，通知可即时送达'; st.style.color = 'var(--green)'; }
+      else if (s.app_last_seen) { st.textContent = '安卓 App 最近连接：' + fmtTime(s.app_last_seen); st.style.color = 'var(--muted)'; }
+      else { st.textContent = '尚未检测到安卓 App 连接'; st.style.color = 'var(--muted)'; }
+    }
+    syncNotifyUi();
+  } catch (e) { /* ignore */ }
+}
+function syncNotifyUi() {
+  const body = $('#notify-body');
+  if (!body) return;
+  const on = !!($('#set-app-notify-enabled') && $('#set-app-notify-enabled').checked);
+  body.classList.toggle('dim', !on);
+  $$('#notify-body input, #notify-body select').forEach(el => { el.disabled = !on; });
+  if (on) {
+    const quiet = !!($('#set-quiet-enabled') && $('#set-quiet-enabled').checked);
+    if ($('#set-quiet-start')) $('#set-quiet-start').disabled = !quiet;
+    if ($('#set-quiet-end')) $('#set-quiet-end').disabled = !quiet;
+  }
+}
+async function saveNotify() {
+  const payload = {
+    app_notify_enabled: !!($('#set-app-notify-enabled') && $('#set-app-notify-enabled').checked),
+    notify_types: $$('.notify-type').filter(x => x.checked).map(x => x.value),
+    notify_sensitivity: $('#set-notify-sensitivity') ? $('#set-notify-sensitivity').value : 'medium',
+    quiet_enabled: !!($('#set-quiet-enabled') && $('#set-quiet-enabled').checked),
+    quiet_start: ($('#set-quiet-start') && $('#set-quiet-start').value) || '23:00',
+    quiet_end: ($('#set-quiet-end') && $('#set-quiet-end').value) || '07:00',
+  };
+  try {
+    await api('/api/settings', { method: 'PUT', body: JSON.stringify(payload) });
+    $('#notify-hint').textContent = '已保存';
+    toast('APP 通知设置已保存');
+  } catch (e) { alert('保存失败：' + e.message); }
+}
+async function testNotify() {
+  $('#notify-hint').textContent = '创建中…';
+  try {
+    await api('/api/notify/test', { method: 'POST' });
+    $('#notify-hint').textContent = '测试通知已创建，请查看手机通知栏';
+    toast('测试通知已创建');
+  } catch (e) {
+    $('#notify-hint').textContent = '';
+    alert('创建失败：' + e.message);
+  }
+}
+async function saveSettings() {
+  const v = Number($('#set-limit').value);
+  if (!(v >= 0)) { alert('请输入不小于 0 的数字'); return; }
+  try {
+    await api('/api/settings', { method: 'PUT', body: JSON.stringify({ limit_gb: v }) });
+    toast('已保存');
+    loadStatus();
+  } catch (e) { alert('保存失败：' + e.message); }
+}
+
+/* ================= 回放密码设置 ================= */
+async function loadPlaybackSettings() {
+  try {
+    const s = await api('/api/playback/status');
+    const configured = !!s.configured;
+    $('#play-pw-state').textContent = configured ? '已设置（打开回放需输入密码）' : '未设置（回放当前处于锁定状态）';
+    $('#play-old-row').classList.toggle('hidden', !configured);
+    $('#play-pw-submit').textContent = configured ? '修改回放密码' : '设置回放密码';
+    const allow = !!s.internal;
+    for (const id of ['#play-old', '#play-new', '#play-new2', '#play-pw-submit']) $(id).disabled = !allow;
+    $('#play-pw-hint').textContent = allow
+      ? '仅内网可设置 / 修改；修改后所有已解锁设备需用新密码重新解锁'
+      : '当前不是内网访问，已禁止设置 / 修改回放密码';
+  } catch (e) { /* ignore */ }
+}
+$('#play-pw-form').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const oldPw = $('#play-old').value, n = $('#play-new').value, n2 = $('#play-new2').value;
+  if (!n) { toast('请输入新回放密码'); return; }
+  if (n.length < 8) { toast('回放密码至少需要 8 位'); return; }
+  if (n !== n2) { toast('两次输入的新密码不一致'); return; }
+  try {
+    await api('/api/playback/set-password', { method: 'POST', body: JSON.stringify({ old_password: oldPw, new_password: n }) });
+    $('#play-old').value = ''; $('#play-new').value = ''; $('#play-new2').value = '';
+    toast('回放密码已保存');
+    loadPlaybackSettings();
+  } catch (e) { toast('保存失败：' + String(e.message || e).replace(/^\d{3}\s*/, '')); }
+});
+
+/* ================= 登录会话 & 审计日志 ================= */
+async function loadSessions() {
+  const box = $('#session-list');
+  if (!box) return;
+  try {
+    const r = await api('/api/auth/sessions');
+    const list = r.sessions || [];
+    if (!list.length) { box.innerHTML = '<span class="hint">暂无登录会话</span>'; return; }
+    box.innerHTML = list.map(x => `
+      <div class="sec-row">
+        <div class="grow">
+          <b>${esc(x.label || '浏览器/客户端')}</b>
+          <span class="sec-tag">${esc(x.user || 'admin')}</span>
+          ${x.current ? '<span class="sec-tag ok">当前设备</span>' : ''}
+          <div class="hint">IP ${esc(x.ip || '-')} ｜ 最近活跃 ${esc(fmtTime(x.last_seen))} ｜ 登录于 ${esc(fmtTime(x.created_at))}</div>
+        </div>
+        ${x.current ? '' : `<button type="button" class="danger" onclick="revokeSession('${esc(x.id)}')">下线</button>`}
+      </div>`).join('');
+  } catch (e) { box.textContent = '加载失败：' + e.message; }
+}
+async function revokeSession(id) {
+  if (!confirm('确定下线该设备吗？')) return;
+  try {
+    const r = await api('/api/auth/sessions/revoke', { method: 'POST', body: JSON.stringify({ id }) });
+    toast('已下线 ' + (r.revoked || 0) + ' 个会话');
+    loadSessions();
+    if (r.current) location.reload();
+  } catch (e) { alert('操作失败：' + e.message); }
+}
+async function revokeOtherSessions() {
+  if (!confirm('确定下线除当前设备外的所有登录会话吗？')) return;
+  try {
+    const r = await api('/api/auth/sessions/revoke', { method: 'POST', body: JSON.stringify({ others: true }) });
+    toast('已下线 ' + (r.revoked || 0) + ' 个其他会话');
+    loadSessions();
+  } catch (e) { alert('操作失败：' + e.message); }
+}
+async function loadAudit() {
+  const box = $('#audit-list');
+  if (!box) return;
+  const q = ($('#audit-q') && $('#audit-q').value.trim()) || '';
+  try {
+    const r = await api('/api/audit?limit=120' + (q ? '&q=' + encodeURIComponent(q) : ''));
+    const logs = r.logs || [];
+    if (!logs.length) { box.innerHTML = '<div class="sec-row hint">暂无审计记录</div>'; return; }
+    box.innerHTML = logs.map(x => `
+      <div class="audit-row">
+        <span class="at">${esc(fmtTime(x.ts))}</span>
+        <span class="sec-tag ${x.ok ? 'ok' : 'err'}">${x.ok ? '成功' : '失败'}</span>
+        <span class="ac">${esc(x.action)}</span>
+        <span class="ad">[${esc(x.actor || 'admin')}] ${esc(x.detail || '')} · ${esc(x.ip || '-')} · ${esc(x.label || '')}</span>
+      </div>`).join('');
+  } catch (e) { box.textContent = '加载失败：' + e.message; }
+}
+
+/* ================= 账户管理 ================= */
+function renderAddPermChecks() {
+  const box = $('#u-perms');
+  if (!box) return;
+  const defs = state.permDefs || [];
+  const sig = defs.map(d => d.key).join(',');
+  if (box.dataset.sig === sig) return;
+  const defaults = new Set(['live', 'playback']);
+  box.innerHTML = defs.map(d =>
+    `<label class="perm-check"><input type="checkbox" class="u-add-perm" value="${esc(d.key)}" ${defaults.has(d.key) ? 'checked' : ''}> ${esc(d.label)}</label>`
+  ).join('');
+  box.dataset.sig = sig;
+}
+function camCheckHtml(cls, allCls, cams, all, ids, disabled) {
+  const set = new Set(ids || []);
+  const html = cams.map(c =>
+    `<label class="perm-check"><input type="checkbox" class="${cls}" data-cam-id="${c.id}" ${(!all && set.has(c.id)) ? 'checked' : ''} ${(disabled || all) ? 'disabled' : ''}> ${esc(c.name)} <span class="hint">#${c.id}</span></label>`
+  ).join('');
+  return `<label class="perm-check"><input type="checkbox" class="${allCls}" ${all ? 'checked' : ''} ${disabled ? 'disabled' : ''}> 全部摄像头</label>${html || '<span class="hint">暂无摄像头</span>'}`;
+}
+function renderAddCamChecks() {
+  const box = $('#u-cams');
+  if (!box) return;
+  const cams = state.cams || [];
+  const sig = cams.map(c => c.id + ':' + c.name).join(',') + '|' + box.dataset.init;
+  if (box.dataset.sig === sig) return;
+  const prevAll = box.dataset.sig ? box.querySelector('.u-add-all-cam').checked : true;
+  box.innerHTML = camCheckHtml('u-add-cam', 'u-add-all-cam', cams, prevAll, [], false);
+  box.dataset.sig = sig;
+}
+function syncCamChecks(scope, allCls, camCls) {
+  const all = scope.querySelector('.' + allCls);
+  if (!all) return;
+  scope.querySelectorAll('.' + camCls).forEach(x => { x.disabled = all.checked; if (all.checked) x.checked = false; });
+}
+function renderUsers() {
+  const box = $('#user-list');
+  if (!box) return;
+  const users = state.users || [];
+  if (!users.length) { box.innerHTML = '<div class="hint">暂无账户</div>'; return; }
+  const cams = state.cams || [];
+  box.innerHTML = users.map(u => {
+    const disabledSet = new Set();
+    if (u.self) (state.permDefs || []).forEach(d => disabledSet.add(d.key));
+    if (u.protected) disabledSet.add('users');
+    const permHtml = (state.permDefs || []).map(d => {
+      const checked = (u.permissions || []).includes(d.key);
+      const dis = disabledSet.has(d.key);
+      return `<label class="perm-check"><input type="checkbox" class="u-perm" value="${esc(d.key)}" ${checked ? 'checked' : ''} ${dis ? 'disabled' : ''}> ${esc(d.label)}</label>`;
+    }).join('');
+    const tags = `${u.self ? '<span class="sec-tag ok">当前登录</span>' : ''}${u.protected ? '<span class="sec-tag">管理员</span>' : ''}${u.enabled ? '' : '<span class="sec-tag err">已停用</span>'}`;
+    return `<div class="sec-row" data-uid="${u.id}">
+      <div class="grow">
+        <b>${esc(u.username)}</b> ${tags}
+        <div class="hint">创建 ${esc(fmtTime(u.created_at))} ｜ 最近登录 ${u.last_login ? esc(fmtTime(u.last_login)) : '从未登录'}</div>
+        <div class="perm-checks" style="margin-top:6px">${permHtml}</div>
+        <div class="hint" style="margin-top:6px">可见摄像头</div>
+        <div class="perm-checks u-cam-scope">${camCheckHtml('u-cam', 'u-all-cam', cams, u.all_cameras || u.protected, u.camera_ids || [], u.protected || u.self)}</div>
+        <div class="form-row" style="margin:8px 0 0">
+          <input type="password" class="u-pw" placeholder="重置密码（留空不修改，至少 8 位）" style="width:280px;max-width:100%" autocomplete="new-password" ${u.self ? 'disabled' : ''}>
+          <label class="perm-check" style="width:auto"><input type="checkbox" class="u-enabled" ${u.enabled ? 'checked' : ''} ${(u.protected || u.self) ? 'disabled' : ''}> 启用</label>
+        </div>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:flex-start">
+        <button type="button" onclick="saveUser(${u.id})">保存</button>
+        ${(u.protected || u.self) ? '' : `<button type="button" class="danger" onclick="deleteUser(${u.id})">删除</button>`}
+      </div>
+    </div>`;
+  }).join('');
+}
+async function loadUsers() {
+  if (!can('users')) return;
+  const box = $('#user-list');
+  if (box) box.textContent = '加载中…';
+  try {
+    const r = await api('/api/users');
+    state.users = r.users || [];
+    state.permDefs = r.permission_defs || state.permDefs || [];
+    state.cams = r.cameras || state.cams || [];
+    const addCamBox = $('#u-cams'); if (addCamBox) addCamBox.dataset.sig = '';
+    renderAddPermChecks();
+    renderAddCamChecks();
+    renderUsers();
+  } catch (e) {
+    if (box) box.textContent = '加载失败：' + e.message;
+  }
+}
+async function saveUser(uid) {
+  const row = document.querySelector(`#user-list [data-uid="${uid}"]`);
+  if (!row) return;
+  const perms = [...row.querySelectorAll('.u-perm')].filter(x => x.checked).map(x => x.value);
+  const enabled = row.querySelector('.u-enabled').checked;
+  const pw = row.querySelector('.u-pw').value;
+  const allCams = row.querySelector('.u-all-cam');
+  const camIds = [...row.querySelectorAll('.u-cam')].filter(x => x.checked).map(x => parseInt(x.dataset.camId, 10));
+  const body = { permissions: perms, enabled };
+  if (allCams && !row.querySelector('.u-all-cam').disabled) {
+    body.all_cameras = allCams.checked;
+    body.camera_ids = camIds;
+  }
+  if (pw) {
+    if (pw.length < 8) { toast('新密码至少需要 8 位'); return; }
+    body.password = pw;
+  }
+  try {
+    await api(`/api/users/${uid}`, { method: 'PUT', body: JSON.stringify(body) });
+    toast('账户已保存');
+    await loadUsers();
+  } catch (e) { alert('保存失败：' + e.message); }
+}
+async function deleteUser(uid) {
+  const u = (state.users || []).find(x => x.id === uid);
+  if (!confirm(`确定删除账户「${u ? u.username : uid}」吗？删除后该账户会立即下线。`)) return;
+  try {
+    await api(`/api/users/${uid}`, { method: 'DELETE' });
+    toast('账户已删除');
+    await loadUsers();
+  } catch (e) { alert('删除失败：' + e.message); }
+}
+document.addEventListener('change', ev => {
+  const t = ev.target;
+  if (!t || !t.classList) return;
+  if (t.classList.contains('u-add-all-cam')) syncCamChecks($('#u-cams'), 'u-add-all-cam', 'u-add-cam');
+  else if (t.classList.contains('u-all-cam')) {
+    const scope = t.closest('.u-cam-scope');
+    if (scope) syncCamChecks(scope, 'u-all-cam', 'u-cam');
+  }
+});
+$('#user-add-form').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const hint = $('#u-add-hint'); hint.textContent = '';
+  const username = $('#u-name').value.trim(), pw = $('#u-pass').value;
+  const perms = [...$('#u-perms').querySelectorAll('input:checked')].map(x => x.value);
+  const allCamsEl = $('#u-cams .u-add-all-cam');
+  const camIds = [...$('#u-cams').querySelectorAll('.u-add-cam')].filter(x => x.checked).map(x => parseInt(x.dataset.camId, 10));
+  if (username.length < 2) { hint.textContent = '用户名至少 2 位'; return; }
+  if (pw.length < 8) { hint.textContent = '初始密码至少需要 8 位'; return; }
+  $('#u-add-btn').disabled = true;
+  try {
+    await api('/api/users', { method: 'POST', body: JSON.stringify({ username, password: pw, permissions: perms, all_cameras: allCamsEl ? allCamsEl.checked : true, camera_ids: camIds, enabled: true }) });
+    $('#u-name').value = ''; $('#u-pass').value = '';
+    hint.textContent = '已添加账户 ' + username;
+    toast('账户已添加');
+    await loadUsers();
+  } catch (e) {
+    hint.textContent = '添加失败：' + String(e.message || e).replace(/^\d{3}\s*/, '');
+  } finally { $('#u-add-btn').disabled = false; }
+});
+
+/* ================= 权限与导航 ================= */
+function applyMe(me) {
+  state.me = me || {};
+  state.perms = new Set(state.me.permissions || []);
+  if (Array.isArray(state.me.permission_defs) && state.me.permission_defs.length) state.permDefs = state.me.permission_defs;
+  const name = state.me.user || 'admin';
+  if ($('#user-name')) $('#user-name').textContent = name;
+  if ($('#pw-current-user')) $('#pw-current-user').textContent = name;
+  applyPermissions();
+}
+function applyPermissions() {
+  const navMap = { cams: can('live'), rec: can('playback'), events: can('live') || can('playback'), settings: true };
+  $$('nav button').forEach(b => b.classList.toggle('hidden', !navMap[b.dataset.tab]));
+  const addBtn = $('#btn-add'), discBtn = $('#btn-discover');
+  if (addBtn) addBtn.classList.toggle('hidden', !can('cameras'));
+  if (discBtn) discBtn.classList.toggle('hidden', !can('cameras'));
+  $$('[data-perm]').forEach(el => el.classList.toggle('hidden', !can(el.dataset.perm)));
+  const grid = $('#cam-grid');
+  if (grid) grid.dataset.dirty = '1';
+  if (typeof refreshSettingsNav === 'function') refreshSettingsNav();
+  if (!navMap[state.tab]) {
+    const next = ['cams', 'rec', 'events', 'settings'].find(t => navMap[t]) || 'settings';
+    switchTab(next);
+  }
+}
+
+/* ================= Tab 切换 ================= */
+function switchTab(tab) {
+  if (tab === 'cams' && !can('live')) tab = 'settings';
+  if (tab === 'rec' && !can('playback')) tab = 'settings';
+  if (tab === 'events' && !(can('live') || can('playback'))) tab = 'settings';
+  if (state.tab === 'rec' && tab !== 'rec') lockPlaybackView();
+  state.tab = tab;
+  $('main').classList.toggle('wall', tab === 'cams');
+  $$('nav button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  for (const name of ['cams', 'rec', 'events', 'settings']) {
+    $('#tab-' + name).classList.toggle('hidden', name !== tab);
+  }
+  if (tab === 'cams') { window.scrollTo(0, 0); layoutWall(); requestAnimationFrame(layoutWall); }
+  if (tab === 'rec') { enterRecTab(); }
+  if (tab === 'events') { fillCamSelects(); loadEvents(); }
+  if (tab === 'settings') {
+    loadAuthInfo();
+    loadStatus();
+    if (can('settings')) { loadSettings(); loadPlaybackSettings(); loadSessions(); loadAudit(); }
+    if (can('users')) loadUsers();
+    refreshSettingsNav();
+  }
+}
+$$('nav button').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+
+/* ================= 登录 / 密码管理 ================= */
+const auth = { configured: false, internal: false, mode: 'login' };
+
+function showLogin(status) {
+  if (status) {
+    if (typeof status.configured === 'boolean') auth.configured = status.configured;
+    if (typeof status.internal === 'boolean') auth.internal = status.internal;
+  }
+  const box = $('#login');
+  box.classList.remove('hidden');
+  $('#user-box').classList.add('hidden');
+  const err = $('#login-error'); err.textContent = '';
+  const pass = $('#login-pass'), pass2 = $('#login-pass2');
+  $('#login-form').classList.remove('hidden');
+  if (!auth.configured) {
+    $('#login-user').value = 'admin';
+    $('#login-user').readOnly = true;
+    if (auth.internal) {
+      auth.mode = 'setup';
+      $('#login-sub').textContent = '首次使用 · 为管理员设置登录密码';
+      pass.placeholder = '设置登录密码（至少 8 位）';
+      pass2.placeholder = '再次输入密码';
+      $('#login-pass2-field').classList.remove('hidden');
+      $('#login-submit').textContent = '设置密码并登录';
+      $('#login-note').textContent = '管理员用户名为 admin。首次设置密码仅允许在内网进行，密码至少 8 位。';
+      pass.disabled = pass2.disabled = $('#login-submit').disabled = false;
+      setTimeout(() => pass.focus(), 50);
+    } else {
+      auth.mode = 'blocked';
+      $('#login-sub').textContent = '尚未初始化登录密码';
+      $('#login-pass2-field').classList.add('hidden');
+      $('#login-submit').textContent = '无法设置';
+      $('#login-note').textContent = '出于安全考虑，首次设置密码和修改密码仅允许在内网进行。请连接局域网（或内网 VPN）后刷新本页面。';
+      pass.disabled = pass2.disabled = $('#login-submit').disabled = true;
+    }
+  } else {
+    auth.mode = 'login';
+    $('#login-user').readOnly = false;
+    if (!$('#login-user').value.trim()) $('#login-user').value = 'admin';
+    $('#login-sub').textContent = '请输入账户名和密码登录';
+    pass.placeholder = '请输入密码';
+    $('#login-pass2-field').classList.add('hidden');
+    $('#login-submit').textContent = '登录';
+    $('#login-note').textContent = '请输入账户名和密码登录（管理员默认用户名 admin）。首次设置密码与修改密码仅允许在内网操作。';
+    pass.disabled = pass2.disabled = $('#login-submit').disabled = false;
+    setTimeout(() => pass.focus(), 50);
+  }
+}
+
+$('#login-form').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const err = $('#login-error');
+  err.textContent = '';
+  if (auth.mode === 'blocked') return;
+  const pass = $('#login-pass').value;
+  if (!pass) { err.textContent = '请输入密码'; return; }
+  try {
+    if (auth.mode === 'setup') {
+      const p2 = $('#login-pass2').value;
+      if (pass.length < 8) { err.textContent = '密码至少需要 8 位'; return; }
+      if (pass !== p2) { err.textContent = '两次输入的密码不一致'; return; }
+      await api('/api/auth/setup', { method: 'POST', body: JSON.stringify({ password: pass }) });
+      toast('密码设置成功，已自动登录');
+    } else {
+      const username = ($('#login-user').value || '').trim() || 'admin';
+      await api('/api/auth/login', { method: 'POST', body: JSON.stringify({ username, password: pass }) });
+    }
+    $('#login-pass').value = '';
+    $('#login-pass2').value = '';
+    meLoaded = false;
+    await enterApp();
+  } catch (e) {
+    err.textContent = String(e.message || e).replace(/^\d{3}\s*/, '');
+  }
+});
+
+$('#btn-logout').addEventListener('click', async () => {
+  try { await api('/api/auth/logout', { method: 'POST' }); } catch (e) { /* ignore */ }
+  location.reload();
+});
+
+async function loadAuthInfo() {
+  try {
+    const s = await api('/api/auth/status');
+    auth.configured = s.configured;
+    auth.internal = s.internal;
+    if ($('#pw-current-user')) $('#pw-current-user').textContent = (state.me && state.me.user) || 'admin';
+    $('#sec-net').textContent = s.internal
+      ? '当前为内网访问，可以设置 / 修改密码'
+      : '当前为外网访问，仅可查看；修改密码请在内网进行';
+    const allow = !!s.internal;
+    for (const id of ['#pw-old', '#pw-new', '#pw-new2', '#pw-submit']) $(id).disabled = !allow;
+    $('#pw-hint').textContent = allow ? '仅内网可修改密码；修改后其他设备需重新登录' : '当前不是内网访问，已禁止修改密码';
+  } catch (e) { /* ignore */ }
+}
+
+$('#pw-form').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const o = $('#pw-old').value, n = $('#pw-new').value, n2 = $('#pw-new2').value;
+  if (!o || !n) { toast('请填写原密码和新密码'); return; }
+  if (n.length < 8) { toast('新密码至少需要 8 位'); return; }
+  if (n !== n2) { toast('两次输入的新密码不一致'); return; }
+  try {
+    await api('/api/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ old_password: o, new_password: n }),
+    });
+    $('#pw-old').value = '';
+    $('#pw-new').value = '';
+    $('#pw-new2').value = '';
+    toast('密码已修改，其他设备已退出登录');
+  } catch (e) {
+    toast('修改失败：' + String(e.message || e).replace(/^Error:\s*/, ''));
+  }
+});
+
+/* ================= 启动轮询 ================= */
+let appStarted = false;
+let meLoaded = false;
+function startApp() {
+  loadStatus();
+  loadCams();
+  setInterval(loadCams, 3000);
+  setInterval(loadStatus, 5000);
+  setInterval(() => { if (state.tab === 'events') loadEvents(); }, 5000);
+}
+async function enterApp() {
+  if (!meLoaded) {
+    try {
+      const me = await api('/api/auth/me');
+      meLoaded = true;
+      applyMe(me);
+    } catch (e) {
+      if (String(e.message || '').startsWith('401')) {
+        meLoaded = false;
+        showLogin({ configured: auth.configured, internal: auth.internal });
+        return;
+      }
+    }
+  }
+  $('#login').classList.add('hidden');
+  $('#user-box').classList.remove('hidden');
+  $('main').classList.toggle('wall', state.tab === 'cams');
+  layoutWall(); requestAnimationFrame(layoutWall);
+  if (!appStarted) {
+    appStarted = true;
+    startApp();
+  } else {
+    loadStatus();
+    loadCams();
+  }
+}
+
+refreshDevice();
+window.addEventListener('resize', () => {
+  refreshDevice();
+  if (state.tab === 'cams') layoutWall();
+});
+window.addEventListener('orientationchange', () => {
+  setTimeout(() => { refreshDevice(); if (state.tab === 'cams') { layoutWall(); requestAnimationFrame(layoutWall); } }, 180);
+});
+if (window.ResizeObserver) new ResizeObserver(() => { if (state.tab === 'cams') { layoutWall(); requestAnimationFrame(layoutWall); } }).observe($('#tab-cams'));
+
+(async function boot() {
+  try {
+    const s = await api('/api/auth/status');
+    auth.configured = s.configured;
+    auth.internal = s.internal;
+    if (s.authed) {
+      enterApp();
+    } else {
+      showLogin(s);
+    }
+  } catch (e) {
+    showLogin({ configured: true, internal: true });
+  }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,55 @@
+# ---- Python / 服务端 ----
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+
+# 运行数据与密钥（绝不提交）
+server/config/
+server/recordings/
+server/logs/
+server/previews/
+server/snapshots/
+server/live/
+*.db
+*.db-wal
+*.db-shm
+recording.key
+*.sqlite
+*.sqlite3
+
+# 环境与密钥
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.keystore
+*.jks
+keystore.properties
+signing.properties
+
+# ---- Android / Gradle ----
+android/.gradle/
+android/.idea/
+android/local.properties
+android/build/
+android/app/build/
+android/captures/
+android/.externalNativeBuild/
+android/.cxx/
+*.iml
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# ---- 系统与编辑器 ----
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/

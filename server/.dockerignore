@@ -1,0 +1,12 @@
+**/__pycache__/
+**/*.pyc
+.DS_Store
+.git/
+.gitignore
+*.db
+*.db-wal
+*.db-shm
+recording.key
+logs/
+recordings/
+config/

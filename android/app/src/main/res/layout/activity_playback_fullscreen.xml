@@ -1,0 +1,218 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/pbfs_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/black">
+
+    <com.google.android.exoplayer2.ui.PlayerView
+        android:id="@+id/pbfs_player"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:keepScreenOn="true"
+        app:resize_mode="fit"
+        app:show_buffering="when_playing"
+        app:use_controller="false" />
+
+    <!-- 透明点击层：全屏任意位置单击切换控制层显隐，双击退出全屏 -->
+    <View
+        android:id="@+id/pbfs_touch"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@android:color/transparent"
+        android:clickable="true"
+        android:contentDescription="切换播放控制栏"
+        android:focusable="true" />
+
+    <!-- 顶部：片段标题 + 下载 / 退出，紧凑样式并在播放时自动隐藏 -->
+    <LinearLayout
+        android:id="@+id/pbfs_top"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top"
+        android:background="@drawable/bg_grad_top"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingLeft="16dp"
+        android:paddingTop="10dp"
+        android:paddingRight="12dp"
+        android:paddingBottom="12dp">
+
+        <TextView
+            android:id="@+id/tv_pbfs_title"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:shadowColor="#CC000000"
+            android:shadowDx="0"
+            android:shadowDy="1"
+            android:shadowRadius="4"
+            android:singleLine="true"
+            android:text=""
+            android:textColor="@color/white"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <ImageButton
+            android:id="@+id/pbfs_btn_sound"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:layout_marginLeft="8dp"
+            android:background="@drawable/bg_circle_btn"
+            android:contentDescription="关闭声音"
+            android:padding="8dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_sound_on" />
+
+        <TextView
+            android:id="@+id/btn_pbfs_download"
+            android:layout_width="wrap_content"
+            android:layout_height="34dp"
+            android:layout_marginLeft="8dp"
+            android:background="@drawable/bg_pill"
+            android:drawableStart="@drawable/ic_download"
+            android:drawablePadding="4dp"
+            android:gravity="center_vertical"
+            android:paddingLeft="10dp"
+            android:paddingRight="11dp"
+            android:text="下载"
+            android:textColor="@color/white"
+            android:textSize="12sp" />
+
+        <ImageButton
+            android:id="@+id/btn_pbfs_close"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:layout_marginLeft="8dp"
+            android:background="@drawable/bg_circle_btn"
+            android:contentDescription="退出全屏"
+            android:padding="8dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_close" />
+    </LinearLayout>
+
+    <!-- 底部控制区：进度条 + 紧凑播放行 + 最下方 24h 时间轴（自动隐藏） -->
+    <LinearLayout
+        android:id="@+id/pbfs_bottom"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:background="@drawable/bg_grad_bottom"
+        android:orientation="vertical"
+        android:paddingLeft="10dp"
+        android:paddingTop="12dp"
+        android:paddingRight="10dp"
+        android:paddingBottom="6dp">
+
+        <SeekBar
+            android:id="@+id/pbfs_seek"
+            android:layout_width="match_parent"
+            android:layout_height="24dp"
+            android:max="1000"
+            android:paddingTop="6dp"
+            android:paddingBottom="6dp"
+            android:progressBackgroundTint="@color/panel3"
+            android:progressTint="@color/accent"
+            android:splitTrack="false"
+            android:thumbTint="@color/accent" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageButton
+                android:id="@+id/pbfs_btn_play"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:background="@drawable/bg_circle_btn"
+                android:contentDescription="播放"
+                android:padding="8dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_play" />
+
+            <TextView
+                android:id="@+id/pbfs_pos"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="10dp"
+                android:fontFamily="monospace"
+                android:text="00:00"
+                android:textColor="@color/white"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/pbfs_btn_jump"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="10dp"
+                android:background="@drawable/bg_pill"
+                android:drawableStart="@drawable/ic_time_jump"
+                android:drawablePadding="3dp"
+                android:gravity="center_vertical"
+                android:paddingLeft="9dp"
+                android:paddingTop="5dp"
+                android:paddingRight="10dp"
+                android:paddingBottom="5dp"
+                android:text="跳转"
+                android:textColor="@color/white"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/pbfs_btn_speed"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="8dp"
+                android:background="@drawable/bg_pill"
+                android:paddingLeft="10dp"
+                android:paddingTop="5dp"
+                android:paddingRight="10dp"
+                android:paddingBottom="5dp"
+                android:text="1.0×"
+                android:textColor="@color/white"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/pbfs_btn_export"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="8dp"
+                android:background="@drawable/bg_pill"
+                android:drawableStart="@drawable/ic_download"
+                android:drawablePadding="3dp"
+                android:gravity="center_vertical"
+                android:paddingLeft="9dp"
+                android:paddingTop="5dp"
+                android:paddingRight="10dp"
+                android:paddingBottom="5dp"
+                android:text="导出"
+                android:textColor="@color/white"
+                android:textSize="12sp" />
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
+
+            <TextView
+                android:id="@+id/pbfs_dur"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="monospace"
+                android:text="00:00"
+                android:textColor="@color/muted"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <com.camhub.app.TimelineView
+            android:id="@+id/pbfs_timeline"
+            android:layout_width="match_parent"
+            android:layout_height="76dp"
+            android:layout_marginLeft="-10dp"
+            android:layout_marginRight="-10dp" />
+    </LinearLayout>
+</FrameLayout>

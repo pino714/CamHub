@@ -1,0 +1,295 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/fs_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/black">
+
+    <ImageView
+        android:id="@+id/img_fs"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="实时画面"
+        android:scaleType="fitCenter" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:padding="12dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_pill"
+            android:paddingLeft="12dp"
+            android:paddingTop="6dp"
+            android:paddingRight="12dp"
+            android:paddingBottom="6dp"
+            android:text="● 实时"
+            android:textColor="@color/green"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/tv_fs_name"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="10dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:shadowColor="#CC000000"
+            android:shadowDx="0"
+            android:shadowDy="1"
+            android:shadowRadius="3"
+            android:singleLine="true"
+            android:textColor="@color/white"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <ImageButton
+            android:id="@+id/btn_fs_sound"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:layout_marginRight="8dp"
+            android:background="@drawable/bg_circle_btn"
+            android:contentDescription="开启声音"
+            android:padding="8dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_sound_off" />
+
+        <TextView
+            android:id="@+id/btn_fs_close"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_pill"
+            android:paddingLeft="16dp"
+            android:paddingTop="8dp"
+            android:paddingRight="16dp"
+            android:paddingBottom="8dp"
+            android:text="✕ 退出全屏"
+            android:textColor="@color/white"
+            android:textSize="13sp" />
+    </LinearLayout>
+
+    <!-- 全屏云台控制：方向键 + 停止 + 缩放 -->
+    <LinearLayout
+        android:id="@+id/ptz_pad"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="end|center_vertical"
+        android:layout_marginEnd="18dp"
+        android:background="@drawable/bg_ptz_pad"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:padding="8dp">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <ImageButton
+                android:id="@+id/btn_ptz_up_left"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_margin="1dp"
+                android:background="@drawable/bg_ptz_btn"
+                android:contentDescription="云台左上"
+                android:padding="11dp"
+                android:rotation="315"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_ptz_arrow"
+                android:tint="@color/text" />
+
+            <ImageButton
+                android:id="@+id/btn_ptz_up"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_margin="1dp"
+                android:background="@drawable/bg_ptz_btn"
+                android:contentDescription="云台上"
+                android:padding="11dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_ptz_arrow"
+                android:tint="@color/text" />
+
+            <ImageButton
+                android:id="@+id/btn_ptz_up_right"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_margin="1dp"
+                android:background="@drawable/bg_ptz_btn"
+                android:contentDescription="云台右上"
+                android:padding="11dp"
+                android:rotation="45"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_ptz_arrow"
+                android:tint="@color/text" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <ImageButton
+                android:id="@+id/btn_ptz_left"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_margin="1dp"
+                android:background="@drawable/bg_ptz_btn"
+                android:contentDescription="云台左"
+                android:padding="11dp"
+                android:rotation="270"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_ptz_arrow"
+                android:tint="@color/text" />
+
+            <TextView
+                android:id="@+id/btn_ptz_stop"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_margin="1dp"
+                android:background="@drawable/bg_ptz_stop"
+                android:clickable="true"
+                android:contentDescription="云台停止"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="■"
+                android:textColor="@color/text"
+                android:textSize="12sp" />
+
+            <ImageButton
+                android:id="@+id/btn_ptz_right"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_margin="1dp"
+                android:background="@drawable/bg_ptz_btn"
+                android:contentDescription="云台右"
+                android:padding="11dp"
+                android:rotation="90"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_ptz_arrow"
+                android:tint="@color/text" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <ImageButton
+                android:id="@+id/btn_ptz_down_left"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_margin="1dp"
+                android:background="@drawable/bg_ptz_btn"
+                android:contentDescription="云台左下"
+                android:padding="11dp"
+                android:rotation="225"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_ptz_arrow"
+                android:tint="@color/text" />
+
+            <ImageButton
+                android:id="@+id/btn_ptz_down"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_margin="1dp"
+                android:background="@drawable/bg_ptz_btn"
+                android:contentDescription="云台下"
+                android:padding="11dp"
+                android:rotation="180"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_ptz_arrow"
+                android:tint="@color/text" />
+
+            <ImageButton
+                android:id="@+id/btn_ptz_down_right"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_margin="1dp"
+                android:background="@drawable/bg_ptz_btn"
+                android:contentDescription="云台右下"
+                android:padding="11dp"
+                android:rotation="135"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_ptz_arrow"
+                android:tint="@color/text" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/btn_ptz_zoom_out"
+                android:layout_width="66dp"
+                android:layout_height="30dp"
+                android:layout_margin="1dp"
+                android:background="@drawable/bg_ptz_zoom"
+                android:clickable="true"
+                android:contentDescription="云台缩小"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="－"
+                android:textColor="@color/text"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btn_ptz_zoom_in"
+                android:layout_width="66dp"
+                android:layout_height="30dp"
+                android:layout_margin="1dp"
+                android:background="@drawable/bg_ptz_zoom"
+                android:clickable="true"
+                android:contentDescription="云台放大"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="＋"
+                android:textColor="@color/text"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/btn_ptz_home"
+            android:layout_width="134dp"
+            android:layout_height="30dp"
+            android:layout_marginTop="4dp"
+            android:background="@drawable/bg_ptz_zoom"
+            android:clickable="true"
+            android:contentDescription="云台恢复原位"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="↺ 原位"
+            android:textColor="@color/text"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="14dp"
+        android:background="@drawable/bg_pill"
+        android:paddingLeft="14dp"
+        android:paddingTop="5dp"
+        android:paddingRight="14dp"
+        android:paddingBottom="5dp"
+        android:text="拖动云台 · 双击退出 · 右上角可听声音"
+        android:textColor="@color/muted"
+        android:textSize="11sp" />
+</FrameLayout>
