@@ -6,10 +6,10 @@ CamHub 是一套自托管的局域网摄像头集中管理系统：**服务端**
 
 ## 下载 Android 客户端
 
-**直接下载 APK：[CamHub Android v1.6.5](https://github.com/pino714/CamHub/releases/download/android-v1.6.5/CamHub-v1.6.5.apk)**（约 8.6 MB，支持 Android 7.0 及以上）
+**直接下载 APK：[CamHub Android v1.6.6](https://github.com/pino714/CamHub/releases/download/android-v1.6.6/CamHub-v1.6.6.apk)**（约 8.6 MB，支持 Android 7.0 及以上）
 
 - 安装后填写服务端地址（如 `http://192.168.1.100:5050`）即可登录。
-- APK SHA-256：`a48390d0708c8ec8ddbb6e352bcca05ca097c87f587461cc3c5b54018019ffb8`
+- APK SHA-256：`37b608566ace92221af41a674c0f360e5c8a576b484d579de11064e865efd920`
 - 全部版本见 [Releases](https://github.com/pino714/CamHub/releases)。
 
 ## 功能概览
@@ -117,7 +117,7 @@ uvicorn app.main:app --host 0.0.0.0 --port 5050
 
 ## 下载与构建 Android 客户端
 
-**免编译安装：** 直接下载 [CamHub-v1.6.5.apk](https://github.com/pino714/CamHub/releases/download/android-v1.6.5/CamHub-v1.6.5.apk) 安装即可（Android 7.0+）。
+**免编译安装：** 直接下载 [CamHub-v1.6.6.apk](https://github.com/pino714/CamHub/releases/download/android-v1.6.6/CamHub-v1.6.6.apk) 安装即可（Android 7.0+）。
 
 如需从源码构建，环境要求：JDK 17、Android SDK（platform 33、build-tools 34.0.0）、Android Studio 或 Gradle 8.5。
 

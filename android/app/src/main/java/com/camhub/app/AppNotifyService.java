@@ -245,7 +245,7 @@ public class AppNotifyService extends Service {
         int reqCode = (int) (id & 0x3fffffff);
 
         NotificationCompat.Builder b = new NotificationCompat.Builder(this, CH_ALERTS)
-                .setSmallIcon(R.drawable.ic_live)
+                .setSmallIcon(R.drawable.ic_stat_camhub)
                 .setColor(0xFFF5A623)
                 .setContentTitle(title)
                 .setContentText(body)
@@ -331,7 +331,7 @@ public class AppNotifyService extends Service {
 
     private Notification buildServiceNotification() {
         NotificationCompat.Builder b = new NotificationCompat.Builder(this, CH_SERVICE)
-                .setSmallIcon(R.drawable.ic_live)
+                .setSmallIcon(R.drawable.ic_stat_camhub)
                 .setColor(0xFFF5A623)
                 .setContentTitle("CamHub 后台通知")
                 .setContentText("正在接收移动侦测与摄像头异常告警")
