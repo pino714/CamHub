@@ -4,45 +4,32 @@
 
 > 数据安全提醒：`/config` 里的 `camhub.db` 和 `recording.key` 必须一起备份。`recording.key` 丢失后，旧录像将无法解密。
 
-## 1. 准备目录与源码
+## 1. 准备数据目录
 
 打开 Unraid 网页 → **工具（Tools）→ 终端（Terminal）**，执行：
 
 ```bash
 mkdir -p /mnt/user/appdata/camhub/config
 mkdir -p /mnt/user/appdata/camhub/recordings
-mkdir -p /mnt/user/appdata/camhub-src
-cd /mnt/user/appdata/camhub-src
-
-# 方式 A：装有 git 时直接克隆
-git clone https://github.com/pino714/CamHub.git
-
-# 方式 B：没有 git 时下载压缩包
-# curl -L -o camhub.tar.gz https://github.com/pino714/CamHub/archive/refs/heads/main.tar.gz
-# tar -xzf camhub.tar.gz
-# mv CamHub-main CamHub
 ```
 
-确认源码存在：
+## 2. 拉取 GitHub 镜像
+
+CamHub 已通过 GitHub Actions 自动构建并发布到 GitHub Container Registry，可以直接拉取，无需下载源码：
 
 ```bash
-ls /mnt/user/appdata/camhub-src/CamHub/server/Dockerfile
+docker pull ghcr.io/pino714/camhub:latest
 ```
 
-## 2. 在 Unraid 上构建本地镜像
-
-```bash
-cd /mnt/user/appdata/camhub-src/CamHub/server
-docker build -t camhub:1.9.1 .
-```
-
-查看镜像是否生成：
+查看镜像：
 
 ```bash
 docker images | grep camhub
 ```
 
-应能看到 `camhub`、标签 `1.9.1`。通用运行参数（数据目录、分段时长、预览参数等）已经在构建时写入镜像，无需额外配置。
+应能看到 `ghcr.io/pino714/camhub`、标签 `latest`（镜像同时支持 amd64 / arm64）。通用运行参数（数据目录、分段时长、预览参数等）已内建在镜像中，无需额外配置。
+
+> 如果提示无法拉取，请确认 Unraid 能访问 `ghcr.io`。只有需要自行修改代码时，才需要按文末「可选：本地构建镜像」操作。
 
 ## 3. 在 Unraid 网页创建容器
 
@@ -51,7 +38,7 @@ docker images | grep camhub
 | 项目 | 填写内容 |
 | --- | --- |
 | Name | `CamHub` |
-| Repository | `camhub:1.9.1` |
+| Repository | `ghcr.io/pino714/camhub:latest` |
 | Network Type | `Host`（推荐；便于 ONVIF 扫描与组播） |
 | Restart Policy | `unless-stopped` |
 | Auto Start | 开启（或按需） |
@@ -129,30 +116,39 @@ tar czf /mnt/user/backups/camhub-config-$(date +%F).tar.gz -C /mnt/user/appdata/
 
 ## 6. 更新版本
 
-更新前先在上一步备份 `/config`。然后执行：
+更新前先备份 `/config`（见上一步），然后在 Unraid 终端拉取最新镜像：
 
 ```bash
-cd /mnt/user/appdata/camhub-src
-mv CamHub CamHub.bak.$(date +%F)
-git clone https://github.com/pino714/CamHub.git
-cd CamHub/server
-docker build -t camhub:最新版本号 .
+docker pull ghcr.io/pino714/camhub:latest
 ```
 
-然后到 Unraid **Docker** 页面：
+拉取完成后到 Unraid **Docker** 页面：
 
-1. 点击 `CamHub` → **Edit（编辑）**，把 Repository 改为新标签（例如 `camhub:1.9.2`）。
-2. 点击 **Apply** 重新创建容器。
-3. 查看 Logs 并访问 `/api/health` 确认版本号。
-
-> 如果只更新了代码但沿用相同标签，请先停止容器，再在编辑页点 Apply 重新创建，使容器使用新镜像。
+1. 点击 `CamHub` → **Edit（编辑）**（或使用 Docker 页面的 Update 功能）。
+2. 确认 Repository 为 `ghcr.io/pino714/camhub:latest`，点击 **Apply** 重新创建容器，使容器使用新镜像。
+3. 查看 Logs，并访问 `/api/health` 确认版本号。
 
 ## 7. 常见问题
 
 | 现象 | 处理 |
 | --- | --- |
 | 页面打不开 | 确认容器已运行、Unraid IP 正确、防火墙未拦截 5050 端口 |
+| 拉取镜像失败 | 检查 Unraid 能否访问 `ghcr.io`；确认镜像地址为 `ghcr.io/pino714/camhub:latest` |
 | 扫描不到 ONVIF 设备 | 使用 Network Type `Host`；Bridge 模式下手动填写摄像头 IP 与 ONVIF 端口 |
 | 日志提示端口占用 | 停止占用 5050 的容器，或在 Compose/Unraid 中修改端口映射 |
 | 录像无法回放/拖动 | 检查录像目录是否可写；旧录像需按 README 使用 `python -m app.remux` 重封装 |
 | 更换存储后旧录像打不开 | 确认 `config/recording.key` 与 `config/camhub.db` 已一并迁移 |
+
+## 可选：本地构建镜像
+
+仅在修改了源码或无法拉取 GHCR 镜像时需要：
+
+```bash
+mkdir -p /mnt/user/appdata/camhub-src
+cd /mnt/user/appdata/camhub-src
+git clone https://github.com/pino714/CamHub.git
+cd CamHub/server
+docker build -t camhub:local .
+```
+
+然后在上面的 Add Container 步骤中把 Repository 改为 `camhub:local`，其余配置不变。

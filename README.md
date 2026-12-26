@@ -23,6 +23,8 @@ CamHub 是一套自托管的局域网摄像头集中管理系统：**服务端**
 
 ```
 CamHub/
+├── .github/workflows/
+│   └── docker-image.yml    # 自动构建并发布 ghcr.io 镜像
 ├── server/                 # 服务端（Python / FastAPI）
 │   ├── app/                # 后端代码与单页 Web 前端
 │   ├── requirements.txt
@@ -50,16 +52,24 @@ CamHub/
 
 ## 快速开始（服务端）
 
-### 方式一：Docker Compose（推荐）
+### 方式一：Docker Compose（直接拉取 GitHub 镜像，推荐）
 
-`server/docker-compose.yml` 已是可直接使用的完整配置，包含镜像构建、Host 网络、数据卷、健康检查和日志轮转：
+`server/docker-compose.yml` 默认直接拉取 GitHub Actions 自动构建并发布的镜像 `ghcr.io/pino714/camhub:latest`，无需克隆源码、无需本地构建：
 
 ```bash
 cd server
-docker compose up -d --build
+docker compose pull
+docker compose up -d
 ```
 
-访问 `http://<服务器IP>:5050`。
+访问 `http://<服务器IP>:5050`。镜像由仓库推送后自动更新；升级时执行：
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+> 如需基于本地源码修改后自行构建，请打开 `server/docker-compose.yml` 中的 `build` 注释，再执行 `docker compose up -d --build`。
 
 默认数据目录：
 
@@ -136,7 +146,7 @@ export ANDROID_HOME=/path/to/Android/Sdk
 | `COOKIE_SECURE` | `0` | 通过 HTTPS 反向代理访问时设为 `1` |
 | `TRUSTED_PROXIES` | 空 | 通过反向代理访问时填写代理 IP |
 
-只有需要调整实时预览清晰度、录像分段时长等高级参数时，才修改 `server/Dockerfile` 中的 `ENV` 默认值，然后重新执行 `docker compose up -d --build`。
+只有需要调整实时预览清晰度、录像分段时长等高级参数时，才修改 `server/Dockerfile` 中的 `ENV` 默认值，然后按上文「本地源码构建」方式重新构建镜像。
 
 ## 摄像头兼容性说明
 
