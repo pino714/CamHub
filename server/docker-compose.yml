@@ -1,20 +1,54 @@
+# CamHub 服务端 Docker Compose 完整配置
+# 使用：在本文件所在目录执行 `docker compose up -d --build`
 services:
   camhub:
-    build: .
-    image: camhub:latest
+    # 优先使用本地构建的镜像；执行 up --build 时会自动重新构建
+    image: camhub:1.9.1
+    build:
+      context: .
+      dockerfile: Dockerfile
     container_name: CamHub
     restart: unless-stopped
-    network_mode: host          # 推荐：便于 ONVIF 设备发现与组播
-    environment:
-      - TZ=Asia/Shanghai
-      - CONFIG_DIR=/config
-      - RECORDINGS_DIR=/recordings
-      # - WEB_USER=admin          # 可选：额外的 HTTP Basic 访问保护
-      # - WEB_PASS=change-me
-      # - RECORDINGS_LIMIT_GB=200
-    volumes:
-      - ./config:/config        # 数据库、录像密钥、日志、预览与快照
-      - ./recordings:/recordings # 加密录像文件
-    # 如果宿主机不能使用 host 模式，可改为以下端口映射并删除 network_mode：
+    init: true
+    stop_grace_period: 30s
+
+    # 推荐使用 host 网络：ONVIF 设备扫描与组播更可靠。
+    # 如果必须使用 Bridge 网络：删除本行，并取消下方 ports 的注释。
+    network_mode: host
     # ports:
     #   - "5050:5050"
+
+    environment:
+      # 唯一常用的时区配置；其余通用参数已内建在 Dockerfile 中
+      TZ: ${TZ:-Asia/Shanghai}
+      # 可选：额外一层 HTTP Basic 访问保护（两项同时设置才生效）
+      # WEB_USER: admin
+      # WEB_PASS: change-me
+      # 可选：通过 HTTPS 反向代理访问时启用
+      # COOKIE_SECURE: "1"
+      # TRUSTED_PROXIES: 127.0.0.1
+
+    volumes:
+      # 数据库、录像密钥、日志、预览与快照（务必与录像一起备份）
+      - ./config:/config
+      # 加密录像文件
+      - ./recordings:/recordings
+
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - |
+          import sys, urllib.request
+          sys.exit(0 if urllib.request.urlopen("http://127.0.0.1:5050/api/health", timeout=3).status == 200 else 1)
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

@@ -29,6 +29,8 @@ CamHub/
 │   ├── Dockerfile
 │   ├── docker-compose.yml
 │   └── .dockerignore
+├── docs/
+│   └── unraid-manual-install.md  # Unraid 手动安装步骤
 ├── android/                # Android 客户端（Java）
 │   ├── app/src/main/java/com/camhub/app/
 │   ├── app/src/main/res/
@@ -50,6 +52,8 @@ CamHub/
 
 ### 方式一：Docker Compose（推荐）
 
+`server/docker-compose.yml` 已是可直接使用的完整配置，包含镜像构建、Host 网络、数据卷、健康检查和日志轮转：
+
 ```bash
 cd server
 docker compose up -d --build
@@ -59,15 +63,23 @@ docker compose up -d --build
 
 默认数据目录：
 
-| 容器路径 | 用途 | 建议宿主机挂载 |
+| 容器路径 | 用途 | 宿主机挂载 |
 | --- | --- | --- |
 | `/config` | 数据库 `camhub.db`、录像密钥 `recording.key`、日志、预览与快照 | `./config` |
 | `/recordings` | 加密录像文件 | `./recordings` |
 
-> `network_mode: host` 便于 ONVIF 设备扫描与组播。如果不使用 host 网络，请删除 `network_mode` 并启用 `ports: "5050:5050"`，扫描时手动填写摄像头 IP。  
+> `network_mode: host` 便于 ONVIF 设备扫描与组播。如果不使用 host 网络，请删除 `network_mode` 并取消 `ports: "5050:5050"` 的注释，扫描时手动填写摄像头 IP。
 > 首次启动后，请在 Web 页面内网设置管理员密码；`recording.key` 用于解密录像，**请与录像文件一起备份，丢失后旧录像将无法解密**。
 
-### 方式二：直接运行
+### 方式二：Unraid 手动安装
+
+不使用 Compose、通过 Unraid 网页创建容器的完整步骤见：
+
+**[docs/unraid-manual-install.md](docs/unraid-manual-install.md)**
+
+包含源码准备、本地镜像构建、Add Container 各项填写、路径/环境变量/端口配置、验证、备份与更新步骤。
+
+### 方式三：直接运行
 
 ```bash
 cd server
@@ -100,27 +112,30 @@ export ANDROID_HOME=/path/to/Android/Sdk
 ./gradlew :app:assembleDebug
 ```
 
-产物：`android/app/build/outputs/apk/debug/app-debug.apk`。`local.properties` 已被 `.gitignore` 排除，请勿提交。  
+产物：`android/app/build/outputs/apk/debug/app-debug.apk`。`local.properties` 已被 `.gitignore` 排除，请勿提交。
 更多客户端说明见 [`android/README.md`](android/README.md)。
 
-## 配置项（服务端）
+## 配置说明（服务端）
 
-| 环境变量 | 默认值 | 说明 |
+通用参数已内建在 `server/Dockerfile` 的默认环境变量中，正常部署**不需要**在 Compose 或 Unraid 里逐项配置：
+
+- 数据目录 `/config`、录像目录 `/recordings`
+- 录像每 5 分钟一段，默认容量上限 200 GB
+- 实时预览、移动侦测、低清预览帧等默认参数
+- 默认时区 `Asia/Shanghai`
+
+日常设置（录像容量上限、移动侦测、通知类型/敏感度、权限与账户等）直接在 Web 页面「设置」中修改。
+
+通常只需要按需关注以下环境变量：
+
+| 环境变量 | 默认值 | 什么时候需要改 |
 | --- | --- | --- |
-| `CONFIG_DIR` | `/config` | 配置与运行数据目录（数据库、密钥、日志、预览、快照） |
-| `RECORDINGS_DIR` | `/recordings` | 录像存储目录 |
-| `SEGMENT_SECONDS` | `300` | 单个录像分片时长（秒） |
-| `RECORDINGS_LIMIT_GB` | `200` | 录像总容量上限，超出后自动清理最旧文件 |
-| `WEB_USER` / `WEB_PASS` | 空 | 可选的额外 HTTP Basic 访问保护（同时设置才生效） |
-| `COOKIE_SECURE` | 空 | 通过 HTTPS 反向代理访问时设为 `1` |
-| `TRUSTED_PROXIES` | 空 | 信任的反向代理地址（获取真实客户端 IP） |
-| `LIVE_SOURCE` | `main` | 实时预览取流来源：`main` 主码流 / `sub` 子码流 |
-| `LIVE_FMP4` | 启用 | 使用 fMP4 + MSE 低延迟实时流 |
-| `LIVE_FMP4_FPS` / `LIVE_FMP4_HEIGHT` / `LIVE_FMP4_CRF` | 内置默认 | fMP4 转码帧率 / 高度 / 质量（CRF 越小越清晰） |
-| `LIVE_FPS` / `LIVE_WIDTH` / `LIVE_JPEG_QUALITY` | 内置默认 | MJPEG 兼容流的帧率 / 宽度 / JPEG 质量 |
-| `MOTION_CAPTURE_FPS` | 内置默认 | 移动侦测抓帧频率 |
-| `LOW_FRAME_WIDTH` / `LOW_FRAME_QUALITY` | 内置默认 | 低清预览帧宽度 / 质量 |
-| `CAMHUB_TZ_OFFSET` | `8` | 时间轴偏移（小时） |
+| `TZ` | `Asia/Shanghai` | 服务器不在中国时区时修改 |
+| `WEB_USER` / `WEB_PASS` | 未启用 | 可选：在登录页之外再加一层 HTTP Basic 认证（两项同时设置才生效） |
+| `COOKIE_SECURE` | `0` | 通过 HTTPS 反向代理访问时设为 `1` |
+| `TRUSTED_PROXIES` | 空 | 通过反向代理访问时填写代理 IP |
+
+只有需要调整实时预览清晰度、录像分段时长等高级参数时，才修改 `server/Dockerfile` 中的 `ENV` 默认值，然后重新执行 `docker compose up -d --build`。
 
 ## 摄像头兼容性说明
 
