@@ -58,11 +58,10 @@ CamHub/
 
 ```bash
 cd server
-docker compose pull
 docker compose up -d
 ```
 
-访问 `http://<服务器IP>:5050`。镜像由仓库推送后自动更新；升级时执行：
+首次执行 `docker compose up -d` 时会自动拉取镜像，不需要额外执行 `docker compose pull`。访问 `http://<服务器IP>:5050`。升级时执行：
 
 ```bash
 docker compose pull

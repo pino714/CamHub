@@ -13,25 +13,19 @@ mkdir -p /mnt/user/appdata/camhub/config
 mkdir -p /mnt/user/appdata/camhub/recordings
 ```
 
-## 2. 拉取 GitHub 镜像
+## 2. 在 Unraid 网页创建容器
 
-CamHub 已通过 GitHub Actions 自动构建并发布到 GitHub Container Registry，可以直接拉取，无需下载源码：
+进入 Unraid 网页 → **Docker** → 点击 **Add Container（添加容器）**。
 
-```bash
-docker pull ghcr.io/pino714/camhub:latest
+在 **存储库（Repository）** 一栏直接填写：
+
+```text
+ghcr.io/pino714/camhub:latest
 ```
 
-查看镜像：
+**不需要在终端单独执行 `docker pull`**：点击页面底部 **Apply** 时，Unraid 会自动拉取 GitHub 上发布的镜像。镜像同时支持 amd64 / arm64，通用运行参数（数据目录、分段时长、预览参数等）已内建在镜像中。
 
-```bash
-docker images | grep camhub
-```
-
-应能看到 `ghcr.io/pino714/camhub`、标签 `latest`（镜像同时支持 amd64 / arm64）。通用运行参数（数据目录、分段时长、预览参数等）已内建在镜像中，无需额外配置。
-
-> 如果提示无法拉取，请确认 Unraid 能访问 `ghcr.io`。只有需要自行修改代码时，才需要按文末「可选：本地构建镜像」操作。
-
-## 3. 在 Unraid 网页创建容器
+按下表填写其余项目：
 
 进入 Unraid 网页 → **Docker** → 点击 **Add Container（添加容器）**，按下表填写：
 
@@ -83,7 +77,7 @@ Network Type 为 `Bridge` 时点击 **Add Port**：
 
 填写完成后点击页面底部 **Apply（应用）**，Unraid 会创建并启动 `CamHub` 容器。
 
-## 4. 验证安装
+## 3. 验证安装
 
 1. 在 Unraid → **Docker** 页面确认 `CamHub` 状态为运行中。
 2. 点击 `CamHub` → **Logs**，应看到类似：
@@ -103,7 +97,7 @@ Network Type 为 `Bridge` 时点击 **Add Port**：
 4. 打开 `http://<Unraid的IP地址>:5050`，在局域网内首次设置管理员密码。
 5. 登录后进入「摄像头管理」，扫描或手动添加摄像头，填写 RTSP（以及可选子码流、ONVIF）地址。
 
-## 5. 备份配置
+## 4. 备份配置
 
 建议定期备份 `/config`（包含数据库、录像密钥、日志、快照）：
 
@@ -114,21 +108,21 @@ tar czf /mnt/user/backups/camhub-config-$(date +%F).tar.gz -C /mnt/user/appdata/
 
 录像文件在 `/mnt/user/appdata/camhub/recordings`，可按需使用备份工具同步。**恢复时必须同时恢复 `config/camhub.db` 和 `config/recording.key`**，否则无法查看历史加密录像。
 
-## 6. 更新版本
+## 5. 更新版本
 
-更新前先备份 `/config`（见上一步），然后在 Unraid 终端拉取最新镜像：
+更新前先备份 `/config`（见上一步）。到 Unraid **Docker** 页面：
 
-```bash
-docker pull ghcr.io/pino714/camhub:latest
-```
+1. 如果 `CamHub` 旁边出现 **Update（更新）** 提示，直接点击更新，Unraid 会自动拉取新镜像并重建容器。
+2. 如果没有更新提示、但想强制拉取最新镜像，可在 Unraid 终端执行：
 
-拉取完成后到 Unraid **Docker** 页面：
+   ```bash
+   docker pull ghcr.io/pino714/camhub:latest
+   ```
 
-1. 点击 `CamHub` → **Edit（编辑）**（或使用 Docker 页面的 Update 功能）。
-2. 确认 Repository 为 `ghcr.io/pino714/camhub:latest`，点击 **Apply** 重新创建容器，使容器使用新镜像。
+   然后点击 `CamHub` → **Edit（编辑）** → **Apply** 重新创建容器。
 3. 查看 Logs，并访问 `/api/health` 确认版本号。
 
-## 7. 常见问题
+## 6. 常见问题
 
 | 现象 | 处理 |
 | --- | --- |

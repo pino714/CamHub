@@ -1,5 +1,7 @@
 # CamHub 服务端 Docker Compose 完整配置
-# 直接拉取 GitHub Container Registry 镜像运行：
+# 直接拉取 GitHub Container Registry 镜像运行（首次会自动拉取）：
+#   docker compose up -d
+# 升级时：
 #   docker compose pull && docker compose up -d
 services:
   camhub:
