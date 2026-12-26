@@ -87,7 +87,7 @@ docker compose up -d
 
 **[docs/unraid-manual-install.md](docs/unraid-manual-install.md)**
 
-包含源码准备、本地镜像构建、Add Container 各项填写、路径/环境变量/端口配置、验证、备份与更新步骤。
+包含准备数据目录、拉取 GitHub 镜像、Add Container 各项填写、路径/环境变量/端口配置、验证、备份与更新步骤。
 
 ### 方式三：直接运行
 
