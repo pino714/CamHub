@@ -2,6 +2,14 @@
 
 CamHub 是一款自建的局域网摄像头集中管理系统（[服务端](../server)），本目录是其原生 Android 客户端，使用 Java 编写，基于 ExoPlayer 播放录像。
 
+## 下载安装
+
+直接下载 APK：[CamHub Android v1.6.5](https://github.com/pino714/CamHub/releases/download/android-v1.6.5/CamHub-v1.6.5.apk)
+
+- 支持 Android 7.0（API 24）及以上。
+- APK SHA-256：`a48390d0708c8ec8ddbb6e352bcca05ca097c87f587461cc3c5b54018019ffb8`
+- 更多版本见 [GitHub Releases](https://github.com/pino714/CamHub/releases)。
+
 ## 功能
 
 - **登录与账号安全**

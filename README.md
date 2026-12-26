@@ -4,6 +4,14 @@ CamHub 是一套自托管的局域网摄像头集中管理系统：**服务端**
 
 > 适合家庭、工作室、小微场所等自建监控场景；不依赖第三方云服务，数据和录像都保存在你自己的服务器上。
 
+## 下载 Android 客户端
+
+**直接下载 APK：[CamHub Android v1.6.5](https://github.com/pino714/CamHub/releases/download/android-v1.6.5/CamHub-v1.6.5.apk)**（约 8.6 MB，支持 Android 7.0 及以上）
+
+- 安装后填写服务端地址（如 `http://192.168.1.100:5050`）即可登录。
+- APK SHA-256：`a48390d0708c8ec8ddbb6e352bcca05ca097c87f587461cc3c5b54018019ffb8`
+- 全部版本见 [Releases](https://github.com/pino714/CamHub/releases)。
+
 ## 功能概览
 
 | 模块 | 能力 |
@@ -86,7 +94,7 @@ docker compose up -d
 
 **[docs/unraid-manual-install.md](docs/unraid-manual-install.md)**
 
-包含准备数据目录、拉取 GitHub 镜像、Add Container 各项填写、路径/环境变量/端口配置、验证、备份与更新步骤。
+包含准备数据目录、Add Container 填写镜像地址（Apply 时自动拉取）、路径/环境变量/端口配置、验证、备份与更新步骤。
 
 ### 方式三：直接运行
 
@@ -107,9 +115,11 @@ uvicorn app.main:app --host 0.0.0.0 --port 5050
 2. 填写名称、主码流 RTSP 地址（以及可选的子码流地址、ONVIF 地址）和摄像头账号密码。
 3. 保存后服务端会为每路摄像头启动录像与移动侦测进程。
 
-## 构建 Android 客户端
+## 下载与构建 Android 客户端
 
-环境：JDK 17、Android SDK（platform 33、build-tools 34.0.0）、Android Studio 或 Gradle 8.5。
+**免编译安装：** 直接下载 [CamHub-v1.6.5.apk](https://github.com/pino714/CamHub/releases/download/android-v1.6.5/CamHub-v1.6.5.apk) 安装即可（Android 7.0+）。
+
+如需从源码构建，环境要求：JDK 17、Android SDK（platform 33、build-tools 34.0.0）、Android Studio 或 Gradle 8.5。
 
 ```bash
 # 方式一：Android Studio 打开 android/ 目录，等待同步后运行
