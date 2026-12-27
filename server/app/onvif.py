@@ -397,32 +397,35 @@ def _ptz_xaddr(device_xaddr: str, username: str, password: str, timeout: float =
 
 
 def _media_profile_token(device_xaddr: str, username: str, password: str, timeout: float = 3.0) -> str:
-    # 先走 Media（ver10），失败再回退 Media2（ver20）
-    try:
-        media = _media_xaddr(device_xaddr, username, password, timeout)
-        body = "<trt:GetProfiles/>"
-        xml = ""
-        for plain in (False, True):
-            try:
-                xml = _soap(media, body, username, password, timeout, plain=plain)
-                break
-            except RuntimeError as exc:
-                if plain or "认证失败" not in str(exc):
+    # 先走 Media（ver10），失败再回退 Media2（ver20）；TP-LINK 偶发超时，整体最多尝试 3 次
+    for attempt in range(3):
+        try:
+            media = _media_xaddr(device_xaddr, username, password, timeout)
+            body = "<trt:GetProfiles/>"
+            xml = ""
+            for plain in (False, True):
+                try:
+                    xml = _soap(media, body, username, password, timeout, plain=plain)
+                    break
+                except RuntimeError as exc:
+                    if plain or "认证失败" not in str(exc):
+                        continue
+                except Exception:  # noqa: BLE001
                     continue
-            except Exception:  # noqa: BLE001
-                continue
-        m = re.search(r"<(?:[\w-]+:)?Profiles\b[^>]*\btoken=\"([^\"]+)\"", xml)
-        if m:
-            return m.group(1)
-    except Exception:  # noqa: BLE001
-        pass
-    try:
-        _ep, _call, profiles = _media2_profiles(device_xaddr, username, password, timeout)
-        if profiles:
-            return profiles[0]["token"]
-    except Exception:  # noqa: BLE001
-        pass
-    raise RuntimeError("读取摄像头媒体配置（GetProfiles）失败")
+            m = re.search(r"<(?:[\w-]+:)?Profiles\b[^>]*\btoken=\"([^\"]+)\"", xml)
+            if m:
+                return m.group(1)
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            _ep, _call, profiles = _media2_profiles(device_xaddr, username, password, timeout)
+            if profiles:
+                return profiles[0]["token"]
+        except Exception:  # noqa: BLE001
+            pass
+        if attempt < 2:
+            time.sleep(0.35 * (attempt + 1))
+    raise RuntimeError("读取摄像头媒体配置（GetProfiles）失败（已重试 3 次）")
 
 
 def _ptz_relative_move_broken_model(device_xaddr: str, username: str, password: str) -> bool:
@@ -501,12 +504,24 @@ def _ptz_ctx(rtsp_url: str, onvif_url: str = ""):
 
 
 def _ptz_call(ctx: dict, body: str, timeout: float = 3.0) -> str:
-    try:
-        return _soap(ctx["ptz"], body, ctx["user"], ctx["pw"], timeout)
-    except RuntimeError as exc:
-        if "认证失败" in str(exc):
-            return _soap(ctx["ptz"], body, ctx["user"], ctx["pw"], timeout, plain=True)
-        raise
+    """调用 PTZ 服务；局域网摄像头偶发连接超时/重置时短暂退避重试。"""
+    last = None
+    for attempt in range(3):
+        try:
+            try:
+                return _soap(ctx["ptz"], body, ctx["user"], ctx["pw"], timeout)
+            except RuntimeError as exc:
+                if "认证失败" in str(exc):
+                    return _soap(ctx["ptz"], body, ctx["user"], ctx["pw"], timeout, plain=True)
+                raise
+        except RuntimeError as exc:
+            last = exc
+            msg = str(exc)
+            transient = ("连接 ONVIF 服务失败" in msg) or ("HTTP 5" in msg) or ("timed out" in msg.lower())
+            if not transient or attempt >= 2:
+                raise
+            time.sleep(0.35 * (attempt + 1))
+    raise last
 
 
 def _fmt(v: float) -> str:
@@ -692,6 +707,84 @@ def ptz_move(rtsp_url: str, direction: str, speed: float = 0.3, duration: float 
     _continuous(px * speed, py * speed, pz * speed, dur)
     return {"ok": True, "direction": direction, "mode": "continuous", "duration": dur}
 
+
+def ptz_tilt_bottom(rtsp_url: str, speed: float = 0.8, max_wait: float = 8.0,
+                    onvif_url: str = "", invert: bool = False):
+    """镜头遮蔽：用 ContinuousMove 把云台镜头转向底座（默认向下，倒装相机向上），随后 Stop。
+
+    - 默认 y=-speed 为向下、坐标到 -1；部分 TP-LINK 机型（relative_broken）GetStatus 的 Tilt 坐标方向相反，
+      向下时坐标到 +1。
+    - invert=True 用于倒装（吸顶倒挂）摄像头：速度方向改为 +speed，目标坐标符号相应取反。
+    - 部分机型在已经到达限位时再次 ContinuousMove 会返回畸形 500，因此先读坐标，已在目标限位就直接成功；
+      到位后再保持一小段时间，确保镜头完全收进底座，然后停止。
+    """
+    ctx = _ptz_ctx(rtsp_url, onvif_url)
+    token = _xml_escape(ctx["token"])
+    speed = max(0.2, min(1.0, float(speed)))
+    stop_body = (
+        f"<tptz:Stop {_PTZ_PREFIX}><tptz:ProfileToken>{token}</tptz:ProfileToken>"
+        "<tptz:PanTilt>true</tptz:PanTilt><tptz:Zoom>true</tptz:Zoom></tptz:Stop>"
+    )
+    rel_broken = bool(ctx.get("relative_broken"))
+    vel_y = speed if invert else -speed
+    # 正常机型：向下/向上时 GetStatus 坐标分别到 -1/+1；relative_broken 机型坐标方向相反
+    target_y = (1.0 if invert else -1.0) * (-1.0 if rel_broken else 1.0)
+
+    def _at_target(pos):
+        return bool(pos) and abs(float(pos["y"]) - target_y) <= 0.02
+
+    pre = _ptz_status_pos(ctx, token)
+    if _at_target(pre):
+        return {"ok": True, "direction": "bottom", "invert": bool(invert),
+                "seconds": 0.0, "status": True, "stable": 0, "already": True,
+                "position": pre}
+    cm_body = (
+        f"<tptz:ContinuousMove {_PTZ_PREFIX}><tptz:ProfileToken>{token}</tptz:ProfileToken>"
+        f'<tptz:Velocity><tt:PanTilt x="0" y="{_fmt(vel_y)}"/></tptz:Velocity></tptz:ContinuousMove>'
+    )
+    started = time.time()
+    try:
+        _ptz_call(ctx, cm_body)
+    except Exception:  # noqa: BLE001
+        # 固件在接近/到达限位时可能返回 500 或畸形响应，通过状态确认是否已到位
+        cur = _ptz_status_pos(ctx, token)
+        if not _at_target(cur):
+            raise
+    last_y = pre["y"] if pre else None
+    stable = 0
+    status_ok = pre is not None
+    at_since = None
+    try:
+        while time.time() - started < max_wait:
+            time.sleep(0.3)
+            pos = _ptz_status_pos(ctx, token)
+            if not pos:
+                if time.time() - started >= 4.0:
+                    break
+                continue
+            status_ok = True
+            y = float(pos["y"])
+            if last_y is not None and abs(y - last_y) < 0.0015:
+                stable += 1
+            else:
+                stable = 0
+            last_y = y
+            if _at_target(pos):
+                if at_since is None:
+                    at_since = time.time()
+                # 到达限位后继续顶住约 1.5 秒，让镜头完整收进底座；不宜过久，部分机型会自动回弹
+                if time.time() - at_since >= 1.5:
+                    break
+            else:
+                at_since = None
+    finally:
+        try:
+            _ptz_call(ctx, stop_body)
+        except Exception:  # noqa: BLE001
+            pass
+    return {"ok": True, "direction": "bottom", "invert": bool(invert),
+            "seconds": round(time.time() - started, 2),
+            "status": status_ok, "stable": stable, "position": _ptz_status_pos(ctx, token)}
 
 def discover_onvif(timeout: float = 4.0, username: str = "", password: str = ""):
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
