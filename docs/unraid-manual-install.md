@@ -23,7 +23,7 @@ mkdir -p /mnt/user/appdata/camhub/recordings
 ghcr.io/pino714/camhub:latest
 ```
 
-**不需要在终端单独执行 `docker pull`**：点击页面底部 **Apply** 时，Unraid 会自动拉取 GitHub 上发布的镜像。镜像同时支持 amd64 / arm64，通用运行参数（数据目录、分段时长、预览参数等）已内建在镜像中。
+**不需要在终端单独执行 `docker pull`**：点击页面底部 **Apply** 时，Unraid 会自动拉取 GitHub 上发布的镜像。镜像同时支持 amd64 / arm64，通用运行参数（数据目录、预览参数等）已内建在镜像中；录像保存策略（完整录像 / 仅移动侦测、分段时长、事件前后保留时长）可在启动后于 Web 或 App 设置页调整。
 
 按下表填写其余项目：
 
@@ -63,7 +63,7 @@ ghcr.io/pino714/camhub:latest
 | `WEB_USER` | 自定义用户名，例如 `admin` |
 | `WEB_PASS` | 自定义强密码 |
 
-> `CONFIG_DIR`、`RECORDINGS_DIR`、`SEGMENT_SECONDS`、`LIVE_*` 等变量已内建在镜像中，不需要添加；只有 `RECORDINGS_LIMIT_GB` 建议在 Unraid 中单独明确设置。
+> `CONFIG_DIR`、`RECORDINGS_DIR`、`SEGMENT_SECONDS`、`LIVE_*` 等变量已内建在镜像中，不需要添加；只有 `RECORDINGS_LIMIT_GB` 建议在 Unraid 中单独明确设置。`SEGMENT_SECONDS` 仅作为首次启动的默认分段值，日常请在 Web / App「设置 → 存储与录像」中调整录像保存策略。
 >
 > 如果 **Network Type** 选择 `Bridge` 而不是 `Host`，需要额外添加端口映射：Host Port `5050` → Container Port `5050`，Protocol `TCP`，并建议手动填写摄像头 IP。
 
@@ -92,7 +92,7 @@ Network Type 为 `Bridge` 时点击 **Add Port**：
    http://<Unraid的IP地址>:5050/api/health
    ```
 
-   返回 `{"ok":true,"version":"1.9.1"}` 即服务端正常。
+   返回 `{"ok":true,"version":"1.10.0"}` 即服务端正常。
 
 4. 打开 `http://<Unraid的IP地址>:5050`，在局域网内首次设置管理员密码。
 5. 登录后进入「摄像头管理」，扫描或手动添加摄像头，填写 RTSP（以及可选子码流、ONVIF）地址。
