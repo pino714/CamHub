@@ -312,12 +312,14 @@
   #session-list { flex:1; min-height:120px; }
   .audit-tools { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px; }
   .audit-tools input { flex:1; min-width:170px; }
-  .notify-type-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; flex:1; min-width:220px; }
-  .notify-type-item { display:flex; align-items:flex-start; gap:8px; background:var(--bg); border:1px solid var(--border); border-radius:9px; padding:9px 10px; cursor:pointer; transition:border-color .15s,background .15s; }
-  .notify-type-item:hover { border-color:#3d4a5c; }
-  .notify-type-item input { margin-top:2px; flex:none; }
-  .notify-type-item .nt-title { display:block; color:var(--text); font-size:12px; font-weight:600; }
-  .notify-type-item .nt-desc { display:block; color:var(--muted); font-size:11px; margin-top:2px; line-height:1.4; }
+  .notify-type-label { color:var(--muted); font-size:12px; margin:2px 2px 8px; }
+  .notify-type-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+  .notify-type-item { width:auto; display:flex; align-items:flex-start; gap:10px; background:var(--bg); border:1px solid var(--border); border-radius:11px; padding:12px 13px; cursor:pointer; transition:border-color .15s,background .15s,box-shadow .15s; }
+  .notify-type-item:hover { border-color:rgba(245,166,35,.6); }
+  .notify-type-item input { margin:2px 0 0; flex:none; }
+  .notify-type-item .nt-title { display:block; color:var(--text); font-size:13px; font-weight:600; margin-bottom:3px; }
+  .notify-type-item .nt-desc { display:block; color:var(--muted); font-size:11.5px; line-height:1.55; }
+  .notify-type-item.on { border-color:var(--accent); background:rgba(245,166,35,.09); box-shadow:0 0 0 1px rgba(245,166,35,.18) inset; }
   .notify-body { transition:opacity .15s; }
   .notify-body.dim { opacity:.42; pointer-events:none; }
   .notify-time { width:108px; }
@@ -710,32 +712,34 @@
                 <label class="hint" style="width:auto"><input type="checkbox" id="set-app-notify-enabled" checked onchange="syncNotifyUi()"> 启用 APP 通知</label>
               </div>
               <div id="notify-body" class="notify-body">
-                <div class="form-row">
-                  <label>通知类型</label>
-                  <div class="notify-type-grid" id="notify-type-grid">
-                    <label class="notify-type-item"><input type="checkbox" class="notify-type" value="motion" checked><span><span class="nt-title">移动侦测</span><span class="nt-desc">画面出现明显变化时提醒</span></span></label>
-                    <label class="notify-type-item"><input type="checkbox" class="notify-type" value="camera_offline" checked><span><span class="nt-title">摄像头离线</span><span class="nt-desc">摄像头断线或停止响应时提醒</span></span></label>
-                    <label class="notify-type-item"><input type="checkbox" class="notify-type" value="camera_online" checked><span><span class="nt-title">恢复在线</span><span class="nt-desc">离线摄像头重新上线时提醒</span></span></label>
-                    <label class="notify-type-item"><input type="checkbox" class="notify-type" value="disk_low" checked><span><span class="nt-title">存储空间不足</span><span class="nt-desc">录像盘剩余空间低于阈值时提醒</span></span></label>
+                <div class="notify-type-label">通知类型</div>
+                <div class="notify-type-grid" id="notify-type-grid">
+                  <label class="notify-type-item"><input type="checkbox" class="notify-type" value="motion" checked onchange="syncNotifyUi()"><span><span class="nt-title">移动侦测</span><span class="nt-desc">画面出现明显变化时提醒</span></span></label>
+                  <label class="notify-type-item"><input type="checkbox" class="notify-type" value="camera_offline" checked onchange="syncNotifyUi()"><span><span class="nt-title">摄像头离线</span><span class="nt-desc">摄像头断线或停止响应时提醒</span></span></label>
+                  <label class="notify-type-item"><input type="checkbox" class="notify-type" value="camera_online" checked onchange="syncNotifyUi()"><span><span class="nt-title">恢复在线</span><span class="nt-desc">离线摄像头重新上线时提醒</span></span></label>
+                  <label class="notify-type-item"><input type="checkbox" class="notify-type" value="disk_low" checked onchange="syncNotifyUi()"><span><span class="nt-title">存储空间不足</span><span class="nt-desc">录像盘剩余空间低于阈值时提醒</span></span></label>
+                </div>
+                <div class="rec-sub" style="margin-top:12px">
+                  <div class="rec-sub-title">提醒与免打扰</div>
+                  <div class="form-row">
+                    <label>敏感度</label>
+                    <select id="set-notify-sensitivity">
+                      <option value="low">低（仅明显移动提醒，60 秒内合并）</option>
+                      <option value="medium">标准（常规移动提醒，30 秒内合并）</option>
+                      <option value="high">高（轻微移动也提醒，10 秒内合并）</option>
+                    </select>
                   </div>
-                </div>
-                <div class="form-row">
-                  <label>敏感度</label>
-                  <select id="set-notify-sensitivity">
-                    <option value="low">低（仅明显移动提醒，60 秒内合并）</option>
-                    <option value="medium">标准（常规移动提醒，30 秒内合并）</option>
-                    <option value="high">高（轻微移动也提醒，10 秒内合并）</option>
-                  </select>
-                </div>
-                <div class="form-row">
-                  <label>免打扰</label>
-                  <label class="hint" style="width:auto"><input type="checkbox" id="set-quiet-enabled" onchange="syncNotifyUi()"> 开启时段免打扰</label>
-                  <input id="set-quiet-start" class="notify-time" type="time" value="23:00">
-                  <span class="hint">至</span>
-                  <input id="set-quiet-end" class="notify-time" type="time" value="07:00">
+                  <div class="form-row">
+                    <label>免打扰</label>
+                    <label class="hint" style="width:auto"><input type="checkbox" id="set-quiet-enabled" onchange="syncNotifyUi()"> 开启时段免打扰</label>
+                    <input id="set-quiet-start" class="notify-time" type="time" value="23:00">
+                    <span class="hint">至</span>
+                    <input id="set-quiet-end" class="notify-time" type="time" value="07:00">
+                  </div>
+                  <div class="hint">免打扰时段按北京时间计算，仅抑制移动侦测与离线/存储告警，测试通知不受影响。</div>
                 </div>
               </div>
-              <div class="st-notice" style="margin-top:4px">安卓 App 默认每 10 秒左右检查一次新通知；需 Android 8.0 及以上，并在手机上允许 CamHub 通知权限（Android 13+ 首次开启时会请求授权）。免打扰时段按北京时间计算，仅抑制移动侦测与离线/存储告警，测试通知不受影响。</div>
+              <div class="st-notice" style="margin-top:12px">安卓 App 默认每 10 秒左右检查一次新通知；需 Android 8.0 及以上，并在手机上允许 CamHub 通知权限（Android 13+ 首次开启时会请求授权）。</div>
               <div class="form-row form-actions">
                 <label></label>
                 <button class="primary" onclick="saveNotify()">保存通知设置</button>
@@ -2491,6 +2495,7 @@ function syncNotifyUi() {
   const on = !!($('#set-app-notify-enabled') && $('#set-app-notify-enabled').checked);
   body.classList.toggle('dim', !on);
   $$('#notify-body input, #notify-body select').forEach(el => { el.disabled = !on; });
+  $$('.notify-type').forEach(el => { const item = el.closest('.notify-type-item'); if (item) item.classList.toggle('on', el.checked); });
   if (on) {
     const quiet = !!($('#set-quiet-enabled') && $('#set-quiet-enabled').checked);
     if ($('#set-quiet-start')) $('#set-quiet-start').disabled = !quiet;
