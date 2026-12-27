@@ -104,6 +104,7 @@ public class LiveFullscreenActivity extends AppCompatActivity {
             return;
         }
         tvName.setText(name == null ? ("摄像头 " + cameraId) : name);
+        applyFlipPref();
         btnClose.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -307,9 +308,17 @@ public class LiveFullscreenActivity extends AppCompatActivity {
         if (hasFocus) hideSystemBars();
     }
 
+    private void applyFlipPref() {
+        if (img == null || cameraId <= 0) return;
+        boolean flip = getSharedPreferences("camhub_prefs", MODE_PRIVATE)
+                .getBoolean("live_flip_" + cameraId, false);
+        img.setRotation(flip ? 180f : 0f);
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
+        applyFlipPref();
         polling = true;
         handler.post(tick);
         if (soundOn && audioPlayer != null && cameraId > 0) audioPlayer.play(cameraId);
