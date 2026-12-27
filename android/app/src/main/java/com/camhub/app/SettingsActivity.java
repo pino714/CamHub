@@ -14,6 +14,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.CheckBox;
 import android.widget.EditText;
@@ -511,14 +512,132 @@ public class SettingsActivity extends AppCompatActivity {
 
     // ---------------- 存储与录像 ----------------
 
+    private Spinner styledSpinner(String[] items) {
+        Spinner sp = new Spinner(this);
+        ArrayAdapter<String> adapter = new ArrayAdapter<String>(this,
+                android.R.layout.simple_spinner_item, items) {
+            @Override
+            public View getView(int position, View convertView, ViewGroup parent) {
+                TextView tv = (TextView) super.getView(position, convertView, parent);
+                tv.setTextColor(C_TEXT);
+                tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+                tv.setPadding(dp(10), dp(10), dp(10), dp(10));
+                return tv;
+            }
+
+            @Override
+            public View getDropDownView(int position, View convertView, ViewGroup parent) {
+                TextView tv = (TextView) super.getDropDownView(position, convertView, parent);
+                tv.setTextColor(C_TEXT);
+                tv.setBackgroundColor(C_PANEL2);
+                tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+                tv.setPadding(dp(12), dp(10), dp(12), dp(10));
+                return tv;
+            }
+        };
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        sp.setAdapter(adapter);
+        sp.setBackground(roundBg(C_PANEL2, dp(9), C_BORDER, 1));
+        return sp;
+    }
+
+    private void addDurationRow(LinearLayout parent, EditText value, Spinner unit) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(0, WRAP, 1f);
+        row.addView(value, vlp);
+        LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(dp(112), WRAP);
+        ulp.setMargins(dp(8), 0, 0, 0);
+        row.addView(unit, ulp);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        rlp.setMargins(0, dp(0), 0, dp(4));
+        parent.addView(row, rlp);
+    }
+
+    private void fillDurationInput(EditText et, Spinner unit, int seconds) {
+        int sec = Math.max(0, seconds);
+        if (sec >= 60 && sec % 60 == 0) {
+            et.setText(String.valueOf(sec / 60));
+            unit.setSelection(1);
+        } else {
+            et.setText(String.valueOf(sec));
+            unit.setSelection(0);
+        }
+    }
+
+    private int readDurationSeconds(EditText et, Spinner unit) {
+        String raw = et.getText().toString().trim();
+        if (raw.isEmpty()) return -1;
+        try {
+            double v = Double.parseDouble(raw);
+            if (v < 0 || Double.isNaN(v) || Double.isInfinite(v)) return -1;
+            int mult = unit.getSelectedItemPosition() == 1 ? 60 : 1;
+            return (int) Math.round(v * mult);
+        } catch (Exception e) {
+            return -1;
+        }
+    }
+
     private void showStorage() {
         LinearLayout page = newPage();
+
+        LinearLayout policyCard = addCard(page, "录像保存策略",
+                "选择全天连续录像，或只保留移动侦测事件前后的画面。保存后服务端录像进程会自动重启并应用新策略。");
+        addLabel(policyCard, "保存方式");
+        final String[] modeLabels = {"保存完整录像", "仅保存产生移动侦测的视频"};
+        final Spinner spMode = styledSpinner(modeLabels);
+        addViewMargin(policyCard, spMode, 0, 2);
+
+        final LinearLayout fullBox = new LinearLayout(this);
+        fullBox.setOrientation(LinearLayout.VERTICAL);
+        addLabel(fullBox, "单段视频长度（分钟，1–30）");
+        final EditText etSegMin = input("例如 5", InputType.TYPE_CLASS_NUMBER);
+        addViewMargin(fullBox, etSegMin, 0, 2);
+        TextView segHint = text("按整分钟自动分段，每段 1–30 分钟。", 11, C_MUTED, false);
+        addViewMargin(fullBox, segHint, 0, 4);
+        addViewMargin(policyCard, fullBox, 0, 0);
+
+        final LinearLayout motionBox = new LinearLayout(this);
+        motionBox.setOrientation(LinearLayout.VERTICAL);
+        final String[] unitLabels = {"秒", "分钟"};
+        addLabel(motionBox, "移动侦测画面前保留");
+        final EditText etPre = input("例如 10", InputType.TYPE_CLASS_NUMBER);
+        final Spinner spPreUnit = styledSpinner(unitLabels);
+        addDurationRow(motionBox, etPre, spPreUnit);
+        addLabel(motionBox, "移动侦测画面后保留");
+        final EditText etPost = input("例如 10", InputType.TYPE_CLASS_NUMBER);
+        final Spinner spPostUnit = styledSpinner(unitLabels);
+        addDurationRow(motionBox, etPost, spPostUnit);
+        TextView motionHint = text("单位可选秒或分钟；前/后保留最长各 30 分钟（1800 秒）。", 11, C_MUTED, false);
+        addViewMargin(motionBox, motionHint, 0, 4);
+        addViewMargin(policyCard, motionBox, 0, 0);
+
+        final Runnable updatePolicyUi = () -> {
+            boolean full = spMode.getSelectedItemPosition() != 1;
+            fullBox.setVisibility(full ? View.VISIBLE : View.GONE);
+            motionBox.setVisibility(full ? View.GONE : View.VISIBLE);
+        };
+        spMode.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                updatePolicyUi.run();
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {
+                updatePolicyUi.run();
+            }
+        });
+
+        TextView btnSavePolicy = button("保存录像策略", true);
+        addViewMargin(policyCard, btnSavePolicy, 12, 2);
+
         LinearLayout card = addCard(page, "录像容量上限",
                 "录像目录占用超过上限后，按时间从最旧片段开始自动覆盖；正在写入的最新片段受保护。填 0 表示不限制。");
         final EditText etLimit = input("例如 501，0 表示不限制",
                 InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         addViewMargin(card, etLimit, 4, 6);
-        TextView hint = text("单位：GB ｜ 录像按 5 分钟分段并在服务端自动加密保存", 11, C_MUTED, false);
+        TextView hint = text("单位：GB ｜ 录像由服务端按上方保存策略分段并自动加密保存", 11, C_MUTED, false);
         addViewMargin(card, hint, 0, 8);
         TextView btnSave = button("保存容量上限", true);
         addViewMargin(card, btnSave, 4, 2);
@@ -531,6 +650,68 @@ public class SettingsActivity extends AppCompatActivity {
             }
             double gb = o.optDouble("limit_gb", 0);
             etLimit.setText(gb == Math.floor(gb) ? String.valueOf((long) gb) : String.valueOf(gb));
+            String mode = o.optString("record_mode", "full");
+            spMode.setSelection("motion".equals(mode) ? 1 : 0);
+            etSegMin.setText(String.valueOf(Math.max(1, Math.min(30, o.optInt("segment_minutes", 5)))));
+            fillDurationInput(etPre, spPreUnit, o.optInt("motion_pre_seconds", 10));
+            fillDurationInput(etPost, spPostUnit, o.optInt("motion_post_seconds", 10));
+            updatePolicyUi.run();
+        });
+
+        btnSavePolicy.setOnClickListener(v -> {
+            boolean full = spMode.getSelectedItemPosition() != 1;
+            JSONObject body = new JSONObject();
+            try {
+                if (full) {
+                    String raw = etSegMin.getText().toString().trim();
+                    int minutes;
+                    try {
+                        minutes = Integer.parseInt(raw);
+                    } catch (Exception e) {
+                        toast("单段视频长度请输入 1–30 的整数");
+                        return;
+                    }
+                    if (minutes < 1 || minutes > 30) {
+                        toast("单段视频长度请输入 1–30 的整数");
+                        return;
+                    }
+                    body.put("record_mode", "full");
+                    body.put("segment_minutes", minutes);
+                } else {
+                    int preSec = readDurationSeconds(etPre, spPreUnit);
+                    int postSec = readDurationSeconds(etPost, spPostUnit);
+                    if (preSec < 0 || postSec < 0) {
+                        toast("画面前后保留时长请输入不小于 0 的数字");
+                        return;
+                    }
+                    if (preSec > 1800 || postSec > 1800) {
+                        toast("画面前后保留最长各 30 分钟（1800 秒）");
+                        return;
+                    }
+                    body.put("record_mode", "motion");
+                    body.put("motion_pre_seconds", preSec);
+                    body.put("motion_post_seconds", postSec);
+                }
+            } catch (Exception e) {
+                toast("参数错误：" + e.getMessage());
+                return;
+            }
+            btnSavePolicy.setEnabled(false);
+            callApi("PUT", "/api/settings", body, (o, err) -> {
+                btnSavePolicy.setEnabled(true);
+                if (err != null) {
+                    toast(err);
+                    return;
+                }
+                if (full) {
+                    int seg = o.optInt("segment_minutes", body.optInt("segment_minutes", 5));
+                    etSegMin.setText(String.valueOf(seg));
+                } else {
+                    fillDurationInput(etPre, spPreUnit, o.optInt("motion_pre_seconds", 10));
+                    fillDurationInput(etPost, spPostUnit, o.optInt("motion_post_seconds", 10));
+                }
+                toast("录像策略已保存，服务端正在应用");
+            });
         });
 
         btnSave.setOnClickListener(v -> {
