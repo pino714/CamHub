@@ -35,11 +35,15 @@ from .manager import (
     LOG_DIR,
     NOTIFY_TYPES,
     NOTIFY_SENSITIVITY,
+    LEGACY_SEGMENT_SECONDS,
     mask_url,
 )
-from .onvif import discover_onvif, normalize_onvif_url, ptz_move, ptz_get_position, ptz_goto_position
+from .onvif import (discover_onvif, normalize_onvif_url, ptz_move, ptz_get_position,
+                    ptz_goto_position, ptz_home, ptz_tilt_bottom)
+from .tplink import (lens_mask as tplink_lens_mask, lens_mask_state as tplink_lens_mask_state,
+                     TplinkError, TplinkUnavailable, TplinkUnsupported)
 
-APP_VERSION = "1.9.1"
+APP_VERSION = "1.13.0"
 STATIC_DIR = Path(__file__).parent / "static"
 DB_PATH = str(CONFIG_DIR / "camhub.db")
 WEB_USER = os.environ.get("WEB_USER", "").strip()
@@ -447,7 +451,7 @@ async def auth_gate(request: Request, call_next):
     elif path == "/api/discover":
         need = "cameras"
     elif path.startswith("/api/cameras"):
-        if path.endswith("/ptz"):
+        if path.endswith("/ptz") or path.endswith("/privacy-mask"):
             need = "ptz"
         elif method in ("POST", "PUT", "DELETE") or path.endswith("/log"):
             need = "cameras"
@@ -558,6 +562,7 @@ class CameraIn(BaseModel):
     record: bool = True
     motion_enabled: bool = True
     sensitivity: float = Field(default=5.0, ge=1.0, le=10.0)
+    ptz_inverted: bool = False
 
 
 class CameraUpdate(BaseModel):
@@ -569,10 +574,15 @@ class CameraUpdate(BaseModel):
     record: bool | None = None
     motion_enabled: bool | None = None
     sensitivity: float | None = Field(default=None, ge=1.0, le=10.0)
+    ptz_inverted: bool | None = None
 
 
 class SettingsIn(BaseModel):
     limit_gb: float | None = Field(default=None, ge=0.0, le=1000000.0)
+    record_mode: str | None = Field(default=None, max_length=16)
+    segment_minutes: int | None = Field(default=None, ge=1, le=30)
+    motion_pre_seconds: int | None = Field(default=None, ge=0, le=1800)
+    motion_post_seconds: int | None = Field(default=None, ge=0, le=1800)
     app_notify_enabled: bool | None = None
     notify_types: list[str] | None = Field(default=None, max_length=8)
     notify_sensitivity: str | None = Field(default=None, max_length=16)
@@ -591,6 +601,11 @@ class PtzIn(BaseModel):
     direction: str = Field(min_length=1, max_length=16)
     speed: float = Field(default=0.3, ge=0.05, le=1.0)
     duration: float = Field(default=0.5, ge=0.1, le=3.0)
+
+
+class PrivacyMaskIn(BaseModel):
+    enabled: bool = True
+    inverted: bool | None = None
 
 
 class LoginIn(BaseModel):
@@ -1112,6 +1127,7 @@ def _cam_with_status(cam: dict):
     last_frame = st.get("last_frame") or 0.0
     cam["live"] = bool(cam["enabled"] and st.get("running") and last_frame and (time.time() - last_frame) < 12)
     cam["last_error"] = "" if cam["live"] else _last_log_error(cam["id"])
+    cam["privacy_masked"] = db.get_setting(_privacy_mask_key(cam["id"])) == "1"
     return cam
 
 
@@ -1139,6 +1155,7 @@ def create_camera(body: CameraIn, request: Request):
         name=body.name.strip(), rtsp_url=body.rtsp_url.strip(), enabled=body.enabled,
         record=body.record, motion_enabled=body.motion_enabled, sensitivity=body.sensitivity,
         sub_rtsp_url=extra["sub_rtsp_url"], onvif_url=extra["onvif_url"],
+        ptz_inverted=body.ptz_inverted,
     )
     manager.sync()
     _audit(request, "添加摄像头", f"#{cam['id']} {cam['name']}")
@@ -1365,6 +1382,162 @@ async def camera_ptz(cid: int, body: PtzIn, request: Request):
         raise HTTPException(502, str(exc)) from exc
 
 
+def _privacy_mask_key(cid: int) -> str:
+    return f"privacy_mask_{cid}"
+
+
+def _privacy_mode_key(cid: int) -> str:
+    return f"privacy_mode_{cid}"
+
+
+def _privacy_restore_key(cid: int) -> str:
+    return f"privacy_restore_{cid}"
+
+
+def _load_privacy_restore(cid: int):
+    raw = db.get_setting(_privacy_restore_key(cid))
+    if not raw:
+        return None
+    try:
+        pos = json.loads(raw)
+        if isinstance(pos, dict) and "x" in pos and "y" in pos:
+            return {"x": float(pos["x"]), "y": float(pos["y"]), "zoom": float(pos.get("zoom", 0.0))}
+    except Exception:  # noqa: BLE001
+        return None
+    return None
+
+
+def _pos_at_tilt_limit(pos) -> bool:
+    """云台坐标是否已顶到上下限（用于避免把“已遮蔽”的极限位置当成原视角保存/恢复）。"""
+    try:
+        return pos is not None and abs(abs(float(pos.get("y", 0.0))) - 1.0) <= 0.02
+    except Exception:  # noqa: BLE001
+        return False
+
+
+@app.post("/api/cameras/{cid}/privacy-mask")
+async def camera_privacy_mask(cid: int, body: PrivacyMaskIn, request: Request):
+    """镜头遮蔽：优先调用 TP-LINK 本地物理镜头遮蔽（真正转向底座）；不支持时回退 ONVIF 云台。"""
+    _require_cam(request.state.user, cid)
+    cam = db.get_camera(cid)
+    if not cam:
+        raise HTTPException(404, "摄像头不存在")
+    rtsp = cam["rtsp_url"]
+    onvif_url = cam.get("onvif_url") or ""
+    inverted = bool(body.inverted) if body.inverted is not None else bool(cam.get("ptz_inverted"))
+    masked = db.get_setting(_privacy_mask_key(cid)) == "1"
+    mode = db.get_setting(_privacy_mode_key(cid)) or ""
+    if body.enabled:
+        if masked:
+            return {"ok": True, "enabled": True, "already": True}
+        # 先保存当前视角，解除遮蔽时恢复；已在上下限的位置不作为原视角保存
+        pos = None
+        try:
+            pos = await asyncio.to_thread(ptz_get_position, rtsp, onvif_url)
+        except Exception:  # noqa: BLE001
+            pos = None
+        if pos and not _pos_at_tilt_limit(pos):
+            db.set_setting(_privacy_restore_key(cid), json.dumps(pos))
+        elif _load_privacy_restore(cid) and _pos_at_tilt_limit(_load_privacy_restore(cid)):
+            db.set_setting(_privacy_restore_key(cid), "")
+        used_mode = ""
+        res = None
+        try:
+            # 首选 TP-LINK 固件原生镜头遮蔽：镜头会物理转到遮光位（朝向底座），与安装方向无关
+            res = await asyncio.to_thread(tplink_lens_mask, rtsp, True, onvif_url)
+            used_mode = "lens_mask"
+        except TplinkUnsupported:
+            used_mode = ""
+        except TplinkUnavailable:
+            used_mode = ""
+        except TplinkError as exc:
+            raise HTTPException(502, f"镜头遮蔽失败：{exc}") from exc
+        if not used_mode:
+            # 非 TP-LINK 或固件不支持 lens_mask：回退 ONVIF 云台转动
+            last_exc = None
+            for attempt in range(2):
+                try:
+                    res = await asyncio.to_thread(ptz_tilt_bottom, rtsp, 0.8, 8.0, onvif_url, inverted)
+                    used_mode = "onvif"
+                    last_exc = None
+                    break
+                except RuntimeError as exc:
+                    last_exc = exc
+                    if attempt == 0:
+                        await asyncio.sleep(0.4)
+            if last_exc is not None:
+                raise HTTPException(502, f"镜头遮蔽失败：{last_exc}") from last_exc
+        db.set_setting(_privacy_mask_key(cid), "1")
+        db.set_setting(_privacy_mode_key(cid), used_mode)
+        if used_mode == "lens_mask":
+            _audit(request, "镜头遮蔽", f"#{cid} {cam.get('name', '')} 开启（TP-LINK 物理镜头遮蔽）")
+            return {"ok": True, "enabled": True, "position": pos, "mode": "lens_mask", "move": res}
+        _audit(request, "镜头遮蔽",
+               f"#{cid} {cam.get('name', '')} 开启（镜头转向{'顶部' if inverted else '底部'}）")
+        return {"ok": True, "enabled": True, "position": pos, "mode": "onvif", "move": res}
+    if not masked:
+        return {"ok": True, "enabled": False, "already": True}
+    pos = _load_privacy_restore(cid)
+    if _pos_at_tilt_limit(pos):
+        pos = None
+    home = _get_saved_home(cid)
+    if _pos_at_tilt_limit(home):
+        home = None
+    lens_off = False
+    if mode == "lens_mask":
+        try:
+            await asyncio.to_thread(tplink_lens_mask, rtsp, False, onvif_url)
+            lens_off = True
+        except (TplinkError, TplinkUnavailable, TplinkUnsupported) as exc:
+            raise HTTPException(502, f"解除镜头遮蔽失败：{exc}") from exc
+        # 物理遮光片移开时镜头会先自复位，等电机稳定后再判断/补齐原视角
+        await asyncio.sleep(1.2)
+    target = pos or home or (None if lens_off else {"x": 0.0, "y": 0.0, "zoom": 0.0})
+    restore_error = ""
+    if target:
+        cur = None
+        try:
+            cur = await asyncio.to_thread(ptz_get_position, rtsp, onvif_url)
+        except Exception:  # noqa: BLE001
+            cur = None
+
+        def _near(a, b):
+            try:
+                return (a is not None and b is not None
+                        and abs(float(a["x"]) - float(b["x"])) <= 0.03
+                        and abs(float(a["y"]) - float(b["y"])) <= 0.03)
+            except Exception:  # noqa: BLE001
+                return False
+
+        if not _near(cur, target):
+            last_exc = None
+            tries = 3 if lens_off else 1
+            for attempt in range(tries):
+                try:
+                    await asyncio.to_thread(
+                        ptz_goto_position, rtsp, target["x"], target["y"],
+                        target.get("zoom", 0.0), 0.8, onvif_url
+                    )
+                    last_exc = None
+                    break
+                except RuntimeError as exc:
+                    last_exc = exc
+                    if attempt + 1 < tries:
+                        await asyncio.sleep(0.9)
+            if last_exc is not None:
+                if not lens_off:
+                    raise HTTPException(502, f"解除镜头遮蔽失败：{last_exc}") from last_exc
+                restore_error = str(last_exc)
+    db.set_setting(_privacy_mask_key(cid), "0")
+    db.set_setting(_privacy_restore_key(cid), "")
+    db.set_setting(_privacy_mode_key(cid), "")
+    _audit(request, "镜头遮蔽", f"#{cid} {cam.get('name', '')} 关闭（恢复原视角）")
+    out = {"ok": True, "enabled": False, "restored": bool(pos or home), "mode": mode or "onvif"}
+    if restore_error:
+        out["restore_error"] = restore_error
+    return out
+
+
 @app.get("/api/cameras/{cid}/live/fmp4")
 async def camera_live_fmp4(cid: int, request: Request):
     """低延迟实时流：HTTP 分块流持续输出 fMP4（H.264+AAC），浏览器端用 MSE 播放并支持音频。"""
@@ -1543,7 +1716,8 @@ def recording_timeline(camera_id: int, date: str, request: Request):
         raise HTTPException(400, "日期格式应为 YYYYMMDD")
     recs = manager.list_recordings(camera_id, date, 2000)
     recs = sorted(recs, key=lambda r: r.get("time", ""))
-    seg_len = int(os.environ.get("SEGMENT_SECONDS", "300"))
+    rc = manager.recording_config()
+    seg_len = rc["segment_seconds"]
 
     def _sec(t: str) -> int:
         try:
@@ -1554,7 +1728,9 @@ def recording_timeline(camera_id: int, date: str, request: Request):
     segments = []
     for i, r in enumerate(recs):
         start = _sec(r["time"])
-        end = min(86400, start + seg_len)
+        # 新片段用实际时长；旧版完整录像缺元数据，按历史固定 300 秒兜底，避免改设置后旧时间轴被缩短
+        dur = float(r.get("duration") or LEGACY_SEGMENT_SECONDS)
+        end = min(86400, start + max(1, int(round(dur))))
         if i + 1 < len(recs):
             nxt = _sec(recs[i + 1]["time"])
             if nxt > start:
@@ -1566,6 +1742,7 @@ def recording_timeline(camera_id: int, date: str, request: Request):
             "time": r["time"],
             "start_sec": start,
             "end_sec": end,
+            "duration": round(dur, 2),
             "size": r.get("size", 0),
             "encrypted": bool(r.get("encrypted")),
             "url": f"/api/recordings/file/{camera_id}/{quote(r['file'])}",
@@ -1601,64 +1778,84 @@ def recording_export(camera_id: int, date: str, start: int, end: int, request: R
         raise HTTPException(400, "时间段不合法")
     if end - start > 6 * 3600:
         raise HTTPException(400, "单次导出最长支持 6 小时")
-    seg_len = int(os.environ.get("SEGMENT_SECONDS", "300"))
+    rc = manager.recording_config()
+    seg_len = rc["segment_seconds"]
     recs = sorted(manager.list_recordings(camera_id, date, 2000), key=lambda r: r.get("time", ""))
     selected = []
-    for r in recs:
+    for i, r in enumerate(recs):
         t = r.get("time", "")
         try:
-            rs = int(t[0:2]) * 3600 + int(t[2:4]) * 60 + int(t[4:6])
+            rs = float(int(t[0:2]) * 3600 + int(t[2:4]) * 60 + int(t[4:6]))
         except Exception:  # noqa: BLE001
             continue
-        re_ = min(86400, rs + seg_len)
+        dur = max(0.5, float(r.get("duration") or LEGACY_SEGMENT_SECONDS))
+        re_ = min(86400.0, rs + dur)
+        if i + 1 < len(recs):
+            nt = recs[i + 1].get("time", "")
+            try:
+                nxt = float(int(nt[0:2]) * 3600 + int(nt[2:4]) * 60 + int(nt[4:6]))
+            except Exception:
+                nxt = 0.0
+            if nxt > rs:
+                re_ = min(re_, nxt)
         if re_ > start and rs < end:
-            selected.append(r)
+            selected.append((r, rs, re_))
     if not selected:
         raise HTTPException(404, "所选时间段内没有录像")
-    if len(selected) > 80:
+    if len(selected) > 300:
         raise HTTPException(400, "所选时间段内片段过多，请缩短导出范围")
 
     tmpdir = Path(tempfile.mkdtemp(prefix="camhub_export_"))
     try:
         concat_lines = []
-        for idx, r in enumerate(selected):
+        for idx, (r, rs, re_) in enumerate(selected):
+            ov_s = max(float(start), rs)
+            ov_e = min(float(end), re_)
+            if ov_e <= ov_s:
+                continue
             base = RECORDINGS_DIR / f"cam{camera_id}" / r["file"]
             enc = base.with_name(base.name + ".enc")
             src = enc if enc.is_file() else base
             if not src.is_file():
                 continue
-            dst = tmpdir / f"seg_{idx:04d}.mp4"
+            raw = tmpdir / f"raw_{idx:04d}.mp4"
             if src is enc:
                 size = src.stat().st_size - 16
                 if size <= 0:
                     continue
-                with open(dst, "wb") as f:
+                with open(raw, "wb") as f:
                     for chunk in manager.crypto.decrypt_range(src, 0, size):
                         f.write(chunk)
             else:
-                shutil.copyfile(src, dst)
-            concat_lines.append(f"file '{dst.as_posix()}'")
+                shutil.copyfile(src, raw)
+            # 运动侦测片段之间存在时间空档，必须逐段按实际时长裁剪后再拼接
+            if ov_s <= rs + 0.05 and ov_e >= re_ - 0.05:
+                piece = raw
+            else:
+                piece = tmpdir / f"trim_{idx:04d}.mp4"
+                off = max(0.0, ov_s - rs)
+                dur = max(0.5, ov_e - ov_s)
+                trim_cmd = [
+                    "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                    "-ss", f"{off:.3f}", "-t", f"{dur:.3f}",
+                    "-i", str(raw), "-c", "copy", "-avoid_negative_ts", "make_zero",
+                    "-movflags", "+faststart", str(piece),
+                ]
+                tp = subprocess.run(trim_cmd, capture_output=True, text=True, timeout=180)
+                if tp.returncode != 0 or not piece.is_file() or piece.stat().st_size <= 0:
+                    raise HTTPException(500, "导出裁剪失败：" + (tp.stderr or "").strip()[-200:])
+            concat_lines.append(f"file '{piece.as_posix()}'")
         if not concat_lines:
             raise HTTPException(404, "所选时间段内没有可用录像")
         list_file = tmpdir / "concat.txt"
         list_file.write_text("\n".join(concat_lines) + "\n", encoding="utf-8")
         out = tmpdir / "export.mp4"
-
-        def _start_sec(rec):
-            t = rec.get("time", "")
-            return int(t[0:2]) * 3600 + int(t[2:4]) * 60 + int(t[4:6])
-
-        first_start = min(_start_sec(r) for r in selected)
-        last_end = max(min(86400, _start_sec(r) + seg_len) for r in selected)
-        trim_off = max(0.0, float(start - first_start))
-        trim_dur = max(0.5, float(min(end, last_end) - max(start, first_start)))
         cmd = [
             "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-            "-ss", f"{trim_off:.3f}", "-t", f"{trim_dur:.3f}",
             "-f", "concat", "-safe", "0", "-i", str(list_file),
             "-c", "copy", "-movflags", "+faststart", str(out),
         ]
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
         if proc.returncode != 0 or not out.is_file() or out.stat().st_size <= 0:
             raise HTTPException(500, "导出拼接失败：" + (proc.stderr or "").strip()[-200:])
         filename = f"CamHub_cam{camera_id}_{date}_{start:06d}-{end:06d}.mp4"
@@ -1678,6 +1875,7 @@ def recording_export(camera_id: int, date: str, start: int, end: int, request: R
 def status():
     with manager._lock:  # noqa: SLF001
         st = dict(manager.stats)
+    rc = manager.recording_config()
     return {
         "version": APP_VERSION,
         "used_bytes": st.get("used_bytes", 0),
@@ -1689,15 +1887,25 @@ def status():
         "limit_gb": manager.limit_gb(),
         "recordings_dir": str(RECORDINGS_DIR),
         "encryption": "AES-256-CTR",
-        "segment_seconds": int(os.environ.get("SEGMENT_SECONDS", "300")),
+        "record_mode": rc["mode"],
+        "segment_minutes": rc["segment_minutes"],
+        "segment_seconds": rc["segment_seconds"],
+        "motion_pre_seconds": rc["pre_seconds"],
+        "motion_post_seconds": rc["post_seconds"],
     }
 
 
 @app.get("/api/settings")
 def get_settings():
     cfg = manager.notify_settings()
+    rc = manager.recording_config()
     out = {
         "limit_gb": manager.limit_gb(),
+        "record_mode": rc["mode"],
+        "segment_minutes": rc["segment_minutes"],
+        "segment_seconds": rc["segment_seconds"],
+        "motion_pre_seconds": rc["pre_seconds"],
+        "motion_post_seconds": rc["post_seconds"],
         "app_notify_enabled": cfg["enabled"],
         "notify_types": cfg["types"],
         "notify_sensitivity": cfg["sensitivity"],
@@ -1722,6 +1930,17 @@ def put_settings(body: SettingsIn, request: Request):
     changed = [k for k, v in body.model_dump().items() if v is not None]
     if body.limit_gb is not None:
         manager.set_limit_gb(body.limit_gb)
+    if any(v is not None for v in (body.record_mode, body.segment_minutes,
+                                   body.motion_pre_seconds, body.motion_post_seconds)):
+        try:
+            manager.set_recording_settings(
+                mode=body.record_mode,
+                segment_minutes=body.segment_minutes,
+                pre_seconds=body.motion_pre_seconds,
+                post_seconds=body.motion_post_seconds,
+            )
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
     if body.app_notify_enabled is not None:
         db.set_setting("app_notify_enabled", "1" if body.app_notify_enabled else "0")
     if body.notify_types is not None:
