@@ -160,7 +160,7 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    /** 应用锁与权限检查完成后，若通知点击带来待打开摄像头，则直接进入该摄像头全屏实时预览。 */
+    /** 应用锁与权限检查完成后，若通知点击带来待打开摄像头，则直接进入该摄像头实况页。 */
     private void tryOpenPendingCamera() {
         if (pendingCameraId <= 0 || isFinishing() || isDestroyed()) return;
         if (!mainUiReady || contentRoot == null || contentRoot.getVisibility() != View.VISIBLE) return;
