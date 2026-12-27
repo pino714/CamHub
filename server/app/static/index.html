@@ -287,6 +287,21 @@
   .panel .form-row input[type=text], .panel .form-row input[type=password], .panel .form-row input[type=number] { background:var(--bg); }
   .st-info-box { background:var(--bg); border:1px solid var(--border); border-radius:9px; padding:9px 11px; color:var(--muted); font-size:12px; line-height:1.65; }
   .st-info-box code { color:var(--blue); }
+  /* 录像保存策略 */
+  .rec-mode-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin:12px 0 12px; }
+  .rec-mode-card { position:relative; display:flex; align-items:flex-start; gap:10px; padding:12px 13px; border:1px solid var(--border); border-radius:11px; background:var(--bg); cursor:pointer; transition:border-color .15s, background .15s; }
+  .rec-mode-card:hover { border-color:rgba(245,166,35,.6); }
+  .rec-mode-card input[type=radio] { margin:2px 0 0; accent-color:var(--accent); flex:none; }
+  .rec-mode-card b { display:block; font-size:13px; color:var(--text); margin-bottom:3px; }
+  .rec-mode-card .rec-mode-desc { display:block; color:var(--muted); font-size:11.5px; line-height:1.55; }
+  .rec-mode-card.on { border-color:var(--accent); background:rgba(245,166,35,.09); box-shadow:0 0 0 1px rgba(245,166,35,.18) inset; }
+  .rec-sub { background:var(--bg); border:1px solid var(--border); border-radius:10px; padding:11px 13px 12px; margin-bottom:10px; transition:opacity .15s; }
+  .rec-sub.disabled { opacity:.42; pointer-events:none; }
+  .rec-sub-title { color:var(--muted); font-size:12px; margin-bottom:9px; }
+  .rec-sub .form-row:last-child { margin-bottom:0; }
+  .rec-unit-select { width:96px; }
+  .rec-actions { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:2px; }
+  @media (max-width:920px) { .rec-mode-grid { grid-template-columns:1fr; } }
   .st-notice { display:block; background:rgba(88,166,255,.08); border:1px solid rgba(88,166,255,.22); color:#a9c7e8; border-radius:9px; padding:8px 10px; font-size:12px; line-height:1.65; margin-bottom:12px; word-break:break-word; }
   .st-notice code { color:#9fc4ee; word-break:break-all; }
   .st-notice.warn { background:rgba(245,166,35,.08); border-color:rgba(245,166,35,.28); color:#e6c58e; }
@@ -417,6 +432,9 @@
         <label style="width:auto"><input id="f-record" type="checkbox" checked> 连续录制</label>
         <label style="width:auto"><input id="f-motion" type="checkbox" checked> 移动侦测</label>
       </div>
+      <div class="form-row"><label>安装方式</label>
+        <label style="width:auto"><input id="f-ptz-inverted" type="checkbox"> 倒装安装（吸顶倒挂，云台上下方向反向；非 TP-LINK 设备遮蔽时向上转）</label>
+      </div>
       <div class="form-row"><label>侦测灵敏度</label><input id="f-sens" type="range" min="1" max="10" step="1" value="5" style="width:220px"><span id="f-sens-val">5</span><span class="hint">数值越大越灵敏</span></div>
       <div class="form-row"><label></label>
         <button type="submit" class="primary">保存</button>
@@ -533,8 +551,55 @@
       <div class="settings-content">
         <!-- 存储与录像 -->
         <section class="st-section" id="st-storage">
-          <div class="st-section-head"><h3>存储与录像</h3><span class="st-count">容量策略与加密状态</span></div>
+          <div class="st-section-head"><h3>存储与录像</h3><span class="st-count">保存策略、容量策略与加密状态</span></div>
           <div class="st-grid">
+            <div class="panel full" data-perm="settings" id="rec-policy-panel">
+              <div class="card-head">
+                <span class="st-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="14" height="14" rx="2"/><path d="M17 10l4-2v8l-4-2z"/><path d="M7 9.5h5"/><path d="M7 13h3.5"/></svg></span>
+                <h3>录像保存策略</h3>
+              </div>
+              <p class="hint card-desc">选择 24 小时连续保存完整录像，或仅在检测到移动侦测时保存事件前后的一段视频。</p>
+              <div class="rec-mode-grid" id="rec-mode-grid">
+                <label class="rec-mode-card on" data-mode="full">
+                  <input type="radio" name="rec-mode" value="full" checked onchange="setRecModeUi('full')">
+                  <span><b>保存完整录像</b><span class="rec-mode-desc">全天连续录制，按设置的时长自动分段保存。</span></span>
+                </label>
+                <label class="rec-mode-card" data-mode="motion">
+                  <input type="radio" name="rec-mode" value="motion" onchange="setRecModeUi('motion')">
+                  <span><b>仅保存移动侦测视频</b><span class="rec-mode-desc">只保留移动侦测事件前后的画面，减少无效录像占用。</span></span>
+                </label>
+              </div>
+              <div class="rec-sub" id="rec-full-opts">
+                <div class="rec-sub-title">完整录像分段</div>
+                <div class="form-row">
+                  <label>单段视频长度</label>
+                  <input id="set-segment-min" type="number" min="1" max="30" step="1" style="width:120px">
+                  <span class="hint">分钟（可设置 1–30 分钟）</span>
+                </div>
+              </div>
+              <div class="rec-sub disabled" id="rec-motion-opts">
+                <div class="rec-sub-title">移动侦测画面前后保留</div>
+                <div class="form-row">
+                  <label>画面前保留</label>
+                  <input id="set-pre-val" type="number" min="0" max="1800" step="1" style="width:120px">
+                  <select id="set-pre-unit" class="rec-unit-select" onchange="syncRecUnitLimits('set-pre-val','set-pre-unit')">
+                    <option value="1">秒</option><option value="60">分钟</option>
+                  </select>
+                </div>
+                <div class="form-row">
+                  <label>画面后保留</label>
+                  <input id="set-post-val" type="number" min="0" max="1800" step="1" style="width:120px">
+                  <select id="set-post-unit" class="rec-unit-select" onchange="syncRecUnitLimits('set-post-val','set-post-unit')">
+                    <option value="1">秒</option><option value="60">分钟</option>
+                  </select>
+                </div>
+                <div class="hint" style="margin-top:8px">移动侦测触发前、结束后保留的画面时长，可按秒或分钟设置，最长 30 分钟；需要保持摄像头移动侦测开启。</div>
+              </div>
+              <div class="rec-actions">
+                <button class="primary" onclick="saveRecordingPolicy()">保存录像策略</button>
+                <span id="rec-policy-hint" class="hint"></span>
+              </div>
+            </div>
             <div class="panel" data-perm="settings">
               <div class="card-head">
                 <span class="st-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><ellipse cx="12" cy="5" rx="7" ry="3"/><path d="M5 5v6c0 1.7 3.1 3 7 3s7-1.3 7-3V5"/><path d="M5 11v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"/></svg></span>
@@ -778,13 +843,24 @@ function toast(msg) {
 }
 
 /* ================= 状态栏 ================= */
+function fmtRecSeconds(sec) {
+  sec = Math.max(0, Math.round(Number(sec) || 0));
+  return (sec > 0 && sec % 60 === 0) ? `${sec / 60} 分钟` : `${sec} 秒`;
+}
+function recPolicySummary(s) {
+  if (!s || s.record_mode !== 'motion') {
+    const m = s && s.segment_minutes ? s.segment_minutes : Math.max(1, Math.round(((s && s.segment_seconds) || 300) / 60));
+    return `完整录像（${m} 分钟/段）`;
+  }
+  return `仅移动侦测（前 ${fmtRecSeconds(s.motion_pre_seconds)} / 后 ${fmtRecSeconds(s.motion_post_seconds)}）`;
+}
 async function loadStatus() {
   try {
     const s = await api('/api/status');
     const lim = s.limit_gb > 0 ? s.limit_gb + ' GB' : '不限';
     const enc = s.enc_files || 0, plain = s.plain_files || 0;
     $('#storage-info').textContent = `录像占用 ${fmtBytes(s.used_bytes)}（${s.files} 段，已加密 ${enc} 段）/ 上限 ${lim} ｜ 磁盘剩余 ${fmtBytes(s.free_bytes)}`;
-    $('#set-info').textContent = `录像目录：${s.recordings_dir} ｜ 当前占用 ${fmtBytes(s.used_bytes)}（${s.files} 段）｜ 分片时长 ${s.segment_seconds} 秒`;
+    $('#set-info').textContent = `录像目录：${s.recordings_dir} ｜ 当前占用 ${fmtBytes(s.used_bytes)}（${s.files} 段）｜ 保存策略：${recPolicySummary(s)}`;
     $('#enc-info').textContent = `当前录像：已加密 ${enc} 段，待加密 ${plain} 段（正在录制的当前分片在分段结束后几秒内自动加密）。`;
     if ($('#app-ver')) $('#app-ver').textContent = s.version ? ('v' + s.version) : '';
   } catch (e) { /* ignore */ }
@@ -841,7 +917,7 @@ function cardHtml(c) {
       <div class="url">${esc(c.rtsp_masked)}</div>
       ${c.sub_rtsp_masked ? `<div class="url">子码流：${esc(c.sub_rtsp_masked)}</div>` : ''}
       <div class="actions">
-        ${can('live') ? `<button onclick="openWatchSingle(${c.id})">⛶ 全屏</button>` : ''}
+        ${can('live') ? `<button onclick="openWatchSingle(${c.id})">▶ 实况</button>` : ''}
         ${can('cameras') ? `<button onclick="editCam(${c.id})">编辑</button>
         <button onclick="showLog(${c.id})">日志</button>
         <button class="danger" onclick="delCam(${c.id})">删除</button>` : ''}
@@ -1292,7 +1368,7 @@ function renderCams(cams) {
     bindMediaRatio(el, video, 'video');
     bindMediaRatio(el, fb, 'img');
     const key = 'card-' + c.id;
-    if (c.live) {
+    if (c.live && !window.__camhubSingleLive) {
       if (!livePlayers.has(key)) {
         if (window.MediaSource) {
           fb.classList.add('hidden');
@@ -1384,6 +1460,7 @@ function openForm(cam) {
   $('#f-enabled').checked = cam ? !!cam.enabled : true;
   $('#f-record').checked = cam ? !!cam.record : true;
   $('#f-motion').checked = cam ? !!cam.motion_enabled : true;
+  $('#f-ptz-inverted').checked = cam ? !!cam.ptz_inverted : false;
   $('#f-sens').value = cam ? cam.sensitivity : 5;
   $('#f-sens-val').textContent = $('#f-sens').value;
   $('#cam-form').classList.remove('hidden');
@@ -1627,6 +1704,7 @@ $('#cam-form').addEventListener('submit', async ev => {
     enabled: $('#f-enabled').checked,
     record: $('#f-record').checked,
     motion_enabled: $('#f-motion').checked,
+    ptz_inverted: $('#f-ptz-inverted').checked,
     sensitivity: Number($('#f-sens').value),
   };
   if (rawUrl) body.rtsp_url = rawUrl;
@@ -2303,10 +2381,94 @@ function refreshSettings() {
 })();
 
 /* ================= 设置 ================= */
+function syncRecUnitLimits(valId, unitId) {
+  const valEl = document.getElementById(valId);
+  const unitEl = document.getElementById(unitId);
+  if (!valEl || !unitEl) return;
+  const isMin = unitEl.value === '60';
+  valEl.max = isMin ? '30' : '1800';
+  valEl.title = isMin ? '最长 30 分钟' : '最长 1800 秒';
+}
+function recSecondsToInput(sec, valId, unitId) {
+  const num = Math.max(0, Math.round(Number(sec) || 0));
+  const valEl = document.querySelector(valId);
+  const unitEl = document.querySelector(unitId);
+  if (!valEl || !unitEl) return;
+  if (num >= 60 && num % 60 === 0) {
+    valEl.value = num / 60;
+    unitEl.value = '60';
+  } else {
+    valEl.value = num;
+    unitEl.value = '1';
+  }
+  syncRecUnitLimits(valId.slice(1), unitId.slice(1));
+}
+function setRecModeUi(mode) {
+  const m = mode === 'motion' ? 'motion' : 'full';
+  $$('#rec-mode-grid .rec-mode-card').forEach(card => {
+    const on = card.dataset.mode === m;
+    card.classList.toggle('on', on);
+    const radio = card.querySelector('input[type=radio]');
+    if (radio) radio.checked = on;
+  });
+  const full = $('#rec-full-opts'), motion = $('#rec-motion-opts');
+  if (full) full.classList.toggle('disabled', m !== 'full');
+  if (motion) motion.classList.toggle('disabled', m !== 'motion');
+}
+function recInputSeconds(valId, unitId) {
+  const val = Number(document.querySelector(valId).value);
+  const unit = Number(document.querySelector(unitId).value) || 1;
+  return { val, unit, seconds: Math.round(val * unit) };
+}
+async function saveRecordingPolicy() {
+  const picked = document.querySelector('input[name="rec-mode"]:checked');
+  const mode = picked ? picked.value : 'full';
+  const payload = { record_mode: mode };
+  if (mode === 'full') {
+    const v = Number($('#set-segment-min').value);
+    if (!Number.isInteger(v) || v < 1 || v > 30) {
+      alert('单段视频长度请输入 1–30 的整数（分钟）');
+      return;
+    }
+    payload.segment_minutes = v;
+  } else {
+    const pre = recInputSeconds('#set-pre-val', '#set-pre-unit');
+    const post = recInputSeconds('#set-post-val', '#set-post-unit');
+    for (const [label, x] of [['画面前保留', pre], ['画面后保留', post]]) {
+      if (!Number.isFinite(x.val) || x.val < 0) {
+        alert(label + '时长请输入不小于 0 的数字');
+        return;
+      }
+      if (x.seconds > 1800) {
+        alert(label + '最长支持 30 分钟（1800 秒）');
+        return;
+      }
+    }
+    payload.motion_pre_seconds = pre.seconds;
+    payload.motion_post_seconds = post.seconds;
+  }
+  const hint = $('#rec-policy-hint');
+  if (hint) hint.textContent = '正在保存…';
+  try {
+    await api('/api/settings', { method: 'PUT', body: JSON.stringify(payload) });
+    if (hint) hint.textContent = '已保存，录像进程正在应用新策略';
+    toast('录像保存策略已保存');
+    await loadSettings();
+    loadStatus();
+  } catch (e) {
+    if (hint) hint.textContent = '';
+    alert('保存失败：' + e.message);
+  }
+}
 async function loadSettings() {
   try {
     const s = await api('/api/settings');
     $('#set-limit').value = s.limit_gb;
+    const recMode = s.record_mode === 'motion' ? 'motion' : 'full';
+    setRecModeUi(recMode);
+    if ($('#set-segment-min')) $('#set-segment-min').value = s.segment_minutes || 5;
+    recSecondsToInput(s.motion_pre_seconds == null ? 10 : s.motion_pre_seconds, '#set-pre-val', '#set-pre-unit');
+    recSecondsToInput(s.motion_post_seconds == null ? 10 : s.motion_post_seconds, '#set-post-val', '#set-post-unit');
     if ($('#set-app-notify-enabled')) $('#set-app-notify-enabled').checked = s.app_notify_enabled !== false;
     const types = new Set(s.notify_types || []);
     $$('.notify-type').forEach(el => { el.checked = types.has(el.value); });
@@ -2833,5 +2995,626 @@ if (window.ResizeObserver) new ResizeObserver(() => { if (state.tab === 'cams') 
   }
 })();
 </script>
+<!-- camhub-live-single -->
+<style>
+#lv-page { position: fixed; inset: 0; z-index: 960; overflow: auto; background: radial-gradient(1200px 640px at 22% -12%, #1b2637 0%, #0d1219 58%, #080b10 100%); color: var(--text, #e6edf3); }
+#lv-page.hidden { display: none; }
+#lv-page .lv-shell { width: 100%; max-width: 1380px; min-height: 100%; margin: 0 auto; padding: 0 24px 28px; }
+#lv-page .lv-top { display: flex; align-items: center; gap: 14px; height: 68px; border-bottom: 1px solid rgba(255,255,255,.07); }
+#lv-page .lv-back { flex: 0 0 auto; width: 38px; height: 38px; padding: 0; border: 1px solid var(--border, #2e3947); border-radius: 10px; background: rgba(26,32,41,.72); color: #e6edf3; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; transition: background .15s, border-color .15s; }
+#lv-page .lv-back svg { width: 19px; height: 19px; display: block; }
+#lv-page .lv-back:hover { background: #242d3a; border-color: rgba(245,166,35,.55); }
+#lv-page .lv-head { min-width: 0; flex: 1; }
+#lv-page .lv-title { font-size: 20px; font-weight: 650; letter-spacing: .2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#lv-page .lv-meta { display: flex; align-items: center; gap: 7px; margin-top: 2px; color: var(--muted, #8b98a8); font-size: 12px; }
+#lv-page .lv-live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green, #3fb950); box-shadow: 0 0 0 3px rgba(63,185,80,.14); }
+#lv-page .lv-live-dot.paused { background: var(--accent, #f5a623); box-shadow: 0 0 0 3px rgba(245,166,35,.14); }
+#lv-page .lv-live-dot.masked { background: #8b98a8; box-shadow: none; }
+#lv-page .lv-meta-sep { opacity: .45; }
+#lv-page .lv-body { display: grid; grid-template-columns: minmax(0, 1fr) 336px; gap: 18px; align-items: start; padding-top: 20px; }
+#lv-page .lv-main { min-width: 0; }
+#lv-page .lv-player { overflow: hidden; background: #080a0e; border: 1px solid rgba(255,255,255,.10); border-radius: 16px; box-shadow: 0 18px 46px rgba(0,0,0,.38); }
+#lv-page .lv-stage { position: relative; width: 100%; aspect-ratio: 16 / 9; max-height: calc(100vh - 196px); background: #000; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+#lv-page #lv-img { width: 100%; height: 100%; object-fit: contain; display: block; background: #000; transition: transform .18s ease; }
+#lv-page.lv-flip #lv-img { transform: rotate(180deg); }
+#lv-page #lv-video { position: absolute; width: 2px; height: 2px; opacity: 0; pointer-events: none; left: -10px; top: -10px; }
+#lv-page .lv-msg { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: 86%; padding: 9px 15px; border-radius: 10px; background: rgba(0,0,0,.66); color: #cbd5e1; font-size: 13px; text-align: center; pointer-events: none; }
+#lv-page .lv-privacy { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 20px; background: #090c12; text-align: center; }
+#lv-page .lv-privacy.hidden { display: none; }
+#lv-page .lv-priv-ico { width: 64px; height: 64px; border-radius: 50%; background: #171e2a; border: 1px solid rgba(245,166,35,.45); color: var(--accent, #f5a623); display: flex; align-items: center; justify-content: center; }
+#lv-page .lv-priv-ico svg { width: 32px; height: 32px; }
+#lv-page .lv-privacy > div:nth-child(2) { font-size: 18px; font-weight: 650; margin-top: 4px; }
+#lv-page #lv-priv-btn { margin-top: 8px; border: 1px solid var(--accent, #f5a623); background: rgba(245,166,35,.12); color: #ffd58f; padding: 9px 22px; border-radius: 10px; cursor: pointer; font-size: 14px; font-weight: 600; transition: background .15s, color .15s; }
+#lv-page #lv-priv-btn:hover { background: var(--accent, #f5a623); color: #15181d; }
+#lv-page .lv-rec-badge { position: absolute; left: 14px; top: 14px; z-index: 4; padding: 5px 10px; border-radius: 8px; background: rgba(190,38,38,.9); color: #fff; font-size: 12px; font-weight: 600; letter-spacing: .3px; }
+#lv-page .lv-rec-badge.hidden { display: none; }
+#lv-page .lv-controls { display: flex; align-items: center; gap: 10px; height: 56px; padding: 0 14px; background: #121821; border-top: 1px solid rgba(255,255,255,.07); }
+#lv-page .lv-ctl { width: 38px; height: 38px; padding: 0; flex: 0 0 auto; border: 1px solid rgba(255,255,255,.10); border-radius: 10px; background: #1b2431; color: #e6edf3; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; transition: background .15s, color .15s, border-color .15s; }
+#lv-page .lv-ctl svg { width: 17px; height: 17px; display: block; }
+#lv-page .lv-ctl:hover { background: #273344; border-color: rgba(245,166,35,.55); }
+#lv-page .lv-ctl.on { color: var(--accent, #f5a623); border-color: rgba(245,166,35,.55); background: rgba(245,166,35,.12); }
+#lv-page .lv-ctl .ico-play, #lv-page .lv-ctl .ico-sound-on, #lv-page .lv-ctl .ico-fullscreen-exit { display: none; }
+#lv-page #lv-pause.on .ico-pause, #lv-page #lv-sound.on .ico-sound-off, #lv-page #lv-fullscreen.on .ico-fullscreen-enter { display: none; }
+#lv-page #lv-pause.on .ico-play, #lv-page #lv-sound.on .ico-sound-on, #lv-page #lv-fullscreen.on .ico-fullscreen-exit { display: block; }
+#lv-page .lv-ctl-sep { width: 1px; height: 22px; margin: 0 2px; background: rgba(255,255,255,.10); }
+#lv-page .lv-q { height: 34px; padding: 0 14px; flex: 0 0 auto; border: 1px solid rgba(255,255,255,.10); border-radius: 9px; background: #1b2431; color: #e6edf3; font-size: 13px; font-weight: 600; cursor: pointer; transition: background .15s, border-color .15s; }
+#lv-page .lv-q:hover { background: #273344; border-color: rgba(245,166,35,.55); }
+#lv-page .lv-controls-info { margin-left: auto; color: var(--muted, #8b98a8); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#lv-page #lv-fullscreen { margin-left: 2px; }
+#lv-page .lv-side { min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+#lv-page .lv-panel { background: rgba(23, 30, 41, .92); border: 1px solid rgba(255,255,255,.08); border-radius: 14px; padding: 14px; box-shadow: 0 12px 32px rgba(0,0,0,.20); }
+#lv-page .lv-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; font-size: 13px; font-weight: 650; color: #dbe3ee; }
+#lv-page .lv-panel-hint { color: var(--muted, #8b98a8); font-size: 11px; font-weight: 400; }
+#lv-page .lv-feats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+#lv-page .lv-feat { min-height: 64px; border: 1px solid rgba(255,255,255,.07); border-radius: 11px; background: #1c2532; color: #cbd5e1; display: flex; align-items: center; gap: 10px; padding: 10px 12px; font-size: 13px; font-weight: 550; cursor: pointer; text-align: left; transition: background .15s, border-color .15s, color .15s, transform .08s; }
+#lv-page .lv-feat:hover { background: #243041; border-color: rgba(245,166,35,.45); color: #fff; }
+#lv-page .lv-feat:active { transform: scale(.98); }
+#lv-page .lv-feat .lv-ico { flex: 0 0 auto; width: 34px; height: 34px; border-radius: 9px; background: rgba(255,255,255,.06); color: #dbe3ee; display: flex; align-items: center; justify-content: center; transition: background .15s, color .15s; }
+#lv-page .lv-feat .lv-ico svg { width: 19px; height: 19px; display: block; }
+#lv-page .lv-feat.active { border-color: rgba(245,166,35,.55); color: #ffd58f; background: rgba(245,166,35,.09); }
+#lv-page .lv-feat.active .lv-ico { background: var(--accent, #f5a623); color: #15181d; }
+#lv-page .lv-feat.busy { opacity: .55; pointer-events: none; }
+#lv-page .lv-ptz { display: flex; align-items: center; justify-content: center; padding: 4px 0 2px; }
+#lv-page .lv-ptz .ptz-pad { position: static; opacity: 1; display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "grid zoom" "grid home"; align-items: center; justify-items: stretch; gap: 9px 12px; }
+#lv-page .lv-ptz .ptz-grid { grid-area: grid; grid-template-columns: repeat(3, 44px); grid-template-rows: repeat(3, 44px); gap: 1px; padding: 8px; border-radius: 50%; }
+#lv-page .lv-ptz .ptz-btn { width: 44px; height: 44px; }
+#lv-page .lv-ptz .ptz-btn svg { width: 19px; height: 19px; }
+#lv-page .lv-ptz .ptz-btn.stop svg { width: 12px; height: 12px; }
+#lv-page .lv-ptz .ptz-zoom { grid-area: zoom; display: flex; gap: 8px; align-self: end; }
+#lv-page .lv-ptz .ptz-zoom .ptz-btn { width: 48px; height: 40px; border-radius: 10px; background: #1b2431; border: 1px solid rgba(255,255,255,.10); font-size: 19px; }
+#lv-page .lv-ptz .ptz-zoom .ptz-btn:hover { border-color: transparent; }
+#lv-page .lv-ptz .ptz-home { grid-area: home; align-self: start; width: 104px; height: 36px; border-radius: 10px; background: #1b2431; border: 1px solid rgba(255,255,255,.10); font-size: 13px; }
+#lv-page .lv-ptz .ptz-home:hover { border-color: transparent; }
+#lv-page .lv-ptz-foot { margin-top: 10px; padding-top: 10px; border-top: 1px dashed rgba(255,255,255,.08); color: var(--muted, #8b98a8); font-size: 11px; text-align: center; }
+#lv-page:fullscreen .lv-shell { max-width: none; padding: 0; display: flex; flex-direction: column; height: 100vh; }
+#lv-page:fullscreen .lv-top, #lv-page:fullscreen .lv-side { display: none; }
+#lv-page:fullscreen .lv-body { display: flex; flex: 1; min-height: 0; padding: 0; }
+#lv-page:fullscreen .lv-main { flex: 1; display: flex; min-height: 0; }
+#lv-page:fullscreen .lv-player { flex: 1; display: flex; flex-direction: column; border: none; border-radius: 0; background: #000; }
+#lv-page:fullscreen .lv-stage { flex: 1; min-height: 0; max-height: none; aspect-ratio: auto; }
+#lv-page:fullscreen .lv-controls { background: rgba(10,13,19,.88); border-top-color: rgba(255,255,255,.06); }
+@media (max-width: 1024px) {
+  #lv-page .lv-shell { padding: 0 16px 22px; }
+  #lv-page .lv-body { grid-template-columns: minmax(0, 1fr); gap: 14px; padding-top: 14px; }
+  #lv-page .lv-stage { max-height: 56vh; }
+  #lv-page .lv-side { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+  #lv-page .lv-ptz .ptz-pad { grid-template-columns: auto minmax(0, 1fr); }
+}
+@media (max-width: 700px) {
+  #lv-page { background: #0b0e14; }
+  #lv-page .lv-shell { padding: 0 10px calc(18px + env(safe-area-inset-bottom)); }
+  #lv-page .lv-top { height: 54px; padding-top: env(safe-area-inset-top); }
+  #lv-page .lv-title { font-size: 17px; }
+  #lv-page .lv-body { display: block; padding-top: 10px; }
+  #lv-page .lv-player { border-radius: 12px; }
+  #lv-page .lv-stage { aspect-ratio: 16 / 9; max-height: 48vh; }
+  #lv-page .lv-controls { height: 50px; gap: 8px; padding: 0 10px; }
+  #lv-page .lv-ctl { width: 36px; height: 36px; }
+  #lv-page .lv-controls-info { display: none; }
+  #lv-page #lv-fullscreen { margin-left: auto; }
+  #lv-page .lv-side { display: flex; margin-top: 10px; gap: 10px; }
+  #lv-page .lv-panel { padding: 11px; border-radius: 12px; }
+  #lv-page .lv-feats { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  #lv-page .lv-feat { min-height: 74px; flex-direction: column; justify-content: center; gap: 6px; padding: 8px 3px; font-size: 11px; text-align: center; }
+  #lv-page .lv-feat .lv-ico { width: 38px; height: 38px; border-radius: 50%; }
+  #lv-page .lv-ptz .ptz-pad { grid-template-columns: auto minmax(0, 1fr); }
+}
+</style>
+
+<div id="lv-page" class="hidden" aria-hidden="true">
+  <div class="lv-shell">
+    <header class="lv-top">
+      <button type="button" class="lv-back" id="lv-back" title="返回" aria-label="返回">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+      </button>
+      <div class="lv-head">
+        <div class="lv-title" id="lv-title">实况</div>
+        <div class="lv-meta">
+          <span class="lv-live-dot" id="lv-live-dot"></span>
+          <span id="lv-status-text">实时画面</span>
+          <span class="lv-meta-sep">·</span>
+          <span id="lv-quality-text">高清</span>
+        </div>
+      </div>
+    </header>
+    <main class="lv-body">
+      <section class="lv-main">
+        <div class="lv-player">
+          <div class="lv-stage" id="lv-stage">
+            <img id="lv-img" alt="">
+            <video id="lv-video" muted playsinline></video>
+            <div class="lv-msg" id="lv-msg">正在连接画面…</div>
+            <div class="lv-rec-badge hidden" id="lv-rec-badge">● REC 00:00</div>
+            <div class="lv-privacy hidden" id="lv-privacy">
+              <div class="lv-priv-ico">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l18 18"/><path d="M10.6 5.2A10.7 10.7 0 0 1 12 5c5.4 0 9 5.2 9 7 0 .7-.7 2-1.9 3.3"/><path d="M6.2 6.7C4 8.2 3 10 3 12c0 1.8 3.6 7 9 7 1.5 0 2.9-.4 4.1-1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>
+              </div>
+              <div id="lv-priv-text">镜头已遮蔽</div>
+              <div class="hint" id="lv-priv-sub">摄像头镜头已转向底座，画面不可见</div>
+              <button type="button" id="lv-priv-btn">解除遮蔽</button>
+            </div>
+          </div>
+          <div class="lv-controls">
+            <button type="button" class="lv-ctl" id="lv-pause" title="暂停画面" aria-label="暂停画面">
+              <svg class="ico-pause" viewBox="0 0 24 24" fill="currentColor"><rect x="6.5" y="5" width="4" height="14" rx="1"/><rect x="13.5" y="5" width="4" height="14" rx="1"/></svg>
+              <svg class="ico-play" viewBox="0 0 24 24" fill="currentColor"><path d="M7.5 5.1v13.8c0 .8.9 1.3 1.6.8l10.4-6.9c.6-.4.6-1.2 0-1.6L9.1 4.3c-.7-.5-1.6 0-1.6.8z"/></svg>
+            </button>
+            <button type="button" class="lv-ctl" id="lv-sound" title="开启声音" aria-label="开启声音">
+              <svg class="ico-sound-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5v5h3.5L12 18V6L7.5 9.5H4z"/><path d="M16 9l5 6M21 9l-5 6"/></svg>
+              <svg class="ico-sound-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5v5h3.5L12 18V6L7.5 9.5H4z"/><path d="M15.5 9.2a4 4 0 0 1 0 5.6M18.3 6.8a7.5 7.5 0 0 1 0 10.4"/></svg>
+            </button>
+            <span class="lv-ctl-sep"></span>
+            <button type="button" class="lv-q" id="lv-quality" title="切换清晰度" aria-label="切换清晰度">高清</button>
+            <div class="lv-controls-info">画面仅保存在本地</div>
+            <button type="button" class="lv-ctl" id="lv-fullscreen" title="全屏" aria-label="全屏">
+              <svg class="ico-fullscreen-enter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H3v5M16 3h5v5M21 16v5h-5M3 16v5h5"/></svg>
+              <svg class="ico-fullscreen-exit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 8H3M8 8V3M16 8h5M16 8V3M8 16H3M8 16v5M16 16h5M16 16v5"/></svg>
+            </button>
+          </div>
+        </div>
+      </section>
+      <aside class="lv-side">
+        <section class="lv-panel">
+          <div class="lv-panel-head"><span>快捷操作</span><span class="lv-panel-hint">本地保存</span></div>
+          <div class="lv-feats" id="lv-feats">
+            <button type="button" class="lv-feat" data-act="snapshot">
+              <span class="lv-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h3l1.5-2h7L17 7h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.4"/></svg></span><span>截图</span>
+            </button>
+            <button type="button" class="lv-feat" data-act="record">
+              <span class="lv-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="13" height="12" rx="2"/><path d="M15.5 10.3l6-3.3v10l-6-3.3z"/></svg></span><span id="lv-rec-label">录制</span>
+            </button>
+            <button type="button" class="lv-feat" data-act="flip">
+              <span class="lv-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 4v4.5h-4.5"/></svg></span><span>画面翻转</span>
+            </button>
+            <button type="button" class="lv-feat" data-act="mask">
+              <span class="lv-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l18 18"/><path d="M10.6 5.2A10.7 10.7 0 0 1 12 5c5.4 0 9 5.2 9 7 0 .7-.7 2-1.9 3.3"/><path d="M6.2 6.7C4 8.2 3 10 3 12c0 1.8 3.6 7 9 7 1.5 0 2.9-.4 4.1-1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg></span><span id="lv-mask-label">镜头遮蔽</span>
+            </button>
+          </div>
+        </section>
+        <section class="lv-panel">
+          <div class="lv-panel-head"><span>云台控制</span><span class="lv-panel-hint">画面内也可拖动</span></div>
+          <div class="lv-ptz" id="lv-ptz"></div>
+          <div class="lv-ptz-foot">方向键每次转动一小步 · 「原位」可恢复已存位置</div>
+        </section>
+      </aside>
+    </main>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  const qEl = id => document.getElementById(id);
+  const lv = {
+    cid: 0, cam: null, open: false, paused: false, soundOn: false, low: false,
+    flip: false, masked: false, busy: false, timer: null, timerId: 0, seq: 0,
+    lastObjUrl: null, audio: null, recording: false, recTimer: null, recStart: 0,
+    recorder: null, recChunks: [], recCanvas: null, recCtx: null, recStream: null, recMime: '',
+  };
+  const PH = { ptz: '云台', snapshot: '截图', record: '录制', flip: '画面翻转', mask: '镜头遮蔽' };
+
+  function setMsg(text) {
+    const m = qEl('lv-msg');
+    if (!m) return;
+    if (text) { m.textContent = text; m.classList.remove('hidden'); }
+    else m.classList.add('hidden');
+  }
+  function apiErr(e) {
+    return String((e && e.message) || e || '').replace(/^Error:\s*/, '');
+  }
+  function camName(cam) { return (cam && cam.name) || '实况'; }
+  function sanitizeName(s) { return String(s || 'camera').replace(/[\\/:*?"<>|]+/g, '_').trim() || 'camera'; }
+  function stamp() {
+    const d = new Date(), p = n => String(n).padStart(2, '0');
+    return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds());
+  }
+  function downloadBlob(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => { try { URL.revokeObjectURL(url); } catch (e) {} }, 4000);
+  }
+  function updateStatusUi() {
+    const dot = qEl('lv-live-dot'), st = qEl('lv-status-text');
+    if (dot) {
+      dot.classList.toggle('masked', !!lv.masked);
+      dot.classList.toggle('paused', !lv.masked && !!lv.paused);
+    }
+    if (st) st.textContent = lv.masked ? '镜头已遮蔽' : (lv.paused ? '画面已暂停' : '实时画面');
+  }
+  function updateControlUi() {
+    const p = qEl('lv-pause'), s = qEl('lv-sound'), q = qEl('lv-quality'), f = qEl('lv-fullscreen');
+    if (p) { p.title = lv.paused ? '继续播放' : '暂停画面'; p.setAttribute('aria-label', p.title); p.classList.toggle('on', lv.paused); }
+    if (s) { s.title = lv.soundOn ? '关闭声音' : '开启声音'; s.setAttribute('aria-label', s.title); s.classList.toggle('on', lv.soundOn); }
+    if (q) q.textContent = lv.low ? '流畅' : '高清';
+    const qt = qEl('lv-quality-text');
+    if (qt) qt.textContent = lv.low ? '流畅' : '高清';
+    if (f) {
+      const on = document.fullscreenElement === qEl('lv-page');
+      f.title = on ? '退出全屏' : '全屏'; f.setAttribute('aria-label', f.title);
+      f.classList.toggle('on', on);
+    }
+    updateStatusUi();
+  }
+  function updateFeatUi() {
+    const page = qEl('lv-page');
+    if (!page) return;
+    page.querySelectorAll('.lv-feat').forEach(b => {
+      const act = b.dataset.act;
+      let active = false;
+      if (act === 'ptz') active = true;
+      else if (act === 'flip') active = lv.flip;
+      else if (act === 'record') active = lv.recording;
+      else if (act === 'mask') active = lv.masked;
+      b.classList.toggle('active', active);
+      if (act === 'record') b.querySelector('#lv-rec-label').textContent = lv.recording ? '录制中' : '录制';
+      if (act === 'mask') b.querySelector('#lv-mask-label').textContent = lv.masked ? '解除遮蔽' : '镜头遮蔽';
+      if (act === 'mask') b.classList.toggle('busy', lv.busy);
+    });
+    const btn = qEl('lv-priv-btn');
+    if (btn) btn.textContent = lv.masked ? '解除遮蔽' : '镜头遮蔽';
+    const sub = qEl('lv-priv-sub');
+    if (sub) sub.textContent = '摄像头镜头已转向底座，画面不可见';
+  }
+  function applyMaskUi() {
+    const ov = qEl('lv-privacy'), img = qEl('lv-img');
+    if (!ov) return;
+    ov.classList.toggle('hidden', !lv.masked);
+    if (lv.masked) {
+      setMsg('');
+      if (img) img.style.visibility = 'visible';
+    }
+    updateFeatUi();
+  }
+  function stopPoll() {
+    lv.timerId++;
+    if (lv.timer) { clearTimeout(lv.timer); lv.timer = null; }
+  }
+  function revokeFrameUrl() {
+    if (lv.lastObjUrl) { try { URL.revokeObjectURL(lv.lastObjUrl); } catch (e) {} lv.lastObjUrl = null; }
+  }
+  function stopAudio() {
+    if (lv.audio) { try { lv.audio.stop(); } catch (e) {} lv.audio = null; }
+    const v = qEl('lv-video');
+    if (v) { try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {} v.muted = true; }
+  }
+  function startAudio() {
+    const vid = qEl('lv-video');
+    if (!vid || !window.MediaSource) { toast('当前浏览器不支持实时声音'); lv.soundOn = false; updateControlUi(); return; }
+    if (lv.audio) {
+      lv.audio.setMuted(false);
+      try { vid.play().catch(() => {}); } catch (e) {}
+      return;
+    }
+    try {
+      vid.muted = false;
+      const p = attachMse(vid, lv.cid, 'single-audio-' + lv.cid, {
+        muted: false,
+        onState: st => {
+          if (st === 'unsupported') { lv.soundOn = false; lv.audio = null; updateControlUi(); toast('当前浏览器不支持 MSE 音频'); }
+          else if (st === 'auth') toast('登录已过期，请刷新页面重新登录');
+        },
+      });
+      lv.audio = p;
+      try { vid.play().catch(() => {}); } catch (e) {}
+    } catch (e) {
+      lv.soundOn = false; lv.audio = null; updateControlUi(); toast('开启声音失败：' + apiErr(e));
+    }
+  }
+  function drawRecFrame() {
+    if (!lv.recording || !lv.recCanvas || !lv.recCtx) return;
+    const img = qEl('lv-img');
+    const iw = img.naturalWidth || 0, ih = img.naturalHeight || 0;
+    if (!iw || !ih) return;
+    const c = lv.recCanvas, ctx = lv.recCtx;
+    if (c.width !== iw || c.height !== ih) { c.width = iw; c.height = ih; }
+    ctx.save();
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, iw, ih);
+    if (lv.flip) { ctx.translate(iw, ih); ctx.rotate(Math.PI); }
+    ctx.drawImage(img, 0, 0, iw, ih);
+    ctx.restore();
+  }
+  function stopRecTimer() {
+    if (lv.recTimer) { clearInterval(lv.recTimer); lv.recTimer = null; }
+    const badge = qEl('lv-rec-badge');
+    if (badge) badge.classList.add('hidden');
+  }
+  function stopRecording(save) {
+    if (!lv.recording) return;
+    lv.recording = false;
+    stopRecTimer();
+    const rec = lv.recorder;
+    const stream = lv.recStream;
+    const chunks = lv.recChunks;
+    lv.recorder = null; lv.recStream = null; lv.recChunks = [];
+    if (rec && rec.state !== 'inactive') {
+      rec.onstop = () => {
+        if (save && chunks.length) {
+          const blob = new Blob(chunks, { type: lv.recMime || 'video/webm' });
+          downloadBlob(blob, sanitizeName(camName(lv.cam)) + '_' + stamp() + '.webm');
+          toast('录制已保存');
+        }
+      };
+      try { rec.stop(); } catch (e) {}
+    }
+    if (stream && stream.getTracks) stream.getTracks().forEach(t => { try { t.stop(); } catch (e) {} });
+    lv.recCanvas = null; lv.recCtx = null;
+    updateFeatUi();
+  }
+  function startRecording() {
+    if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) {
+      toast('当前浏览器不支持网页端录制'); return;
+    }
+    if (lv.masked || lv.paused) { toast('请先恢复画面后再录制'); return; }
+    const img = qEl('lv-img');
+    if (!img || !img.naturalWidth) { toast('等待画面加载后再录制'); return; }
+    const canvas = document.createElement('canvas');
+    canvas.width = img.naturalWidth || 1280; canvas.height = img.naturalHeight || 720;
+    const ctx = canvas.getContext('2d');
+    let mime = '';
+    ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].forEach(m => {
+      if (!mime && window.MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) mime = m;
+    });
+    let stream, rec;
+    try {
+      stream = canvas.captureStream(8);
+      rec = mime ? new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 2500000 }) : new MediaRecorder(stream);
+    } catch (e) {
+      toast('启动录制失败：' + apiErr(e)); return;
+    }
+    lv.recording = true; lv.recCanvas = canvas; lv.recCtx = ctx; lv.recStream = stream;
+    const chunks = [];
+    lv.recorder = rec; lv.recMime = rec.mimeType || mime || 'video/webm'; lv.recChunks = chunks;
+    rec.ondataavailable = ev => { if (ev.data && ev.data.size) chunks.push(ev.data); };
+    rec.onerror = ev => { toast('录制出错：' + apiErr(ev.error || ev)); stopRecording(false); };
+    try { rec.start(1000); } catch (e) { toast('启动录制失败：' + apiErr(e)); stopRecording(false); return; }
+    drawRecFrame();
+    lv.recStart = Date.now();
+    const badge = qEl('lv-rec-badge');
+    lv.recTimer = setInterval(() => {
+      const sec = Math.floor((Date.now() - lv.recStart) / 1000);
+      if (badge) {
+        badge.textContent = '● REC ' + String(Math.floor(sec / 60)).padStart(2, '0') + ':' + String(sec % 60).padStart(2, '0');
+        badge.classList.remove('hidden');
+      }
+    }, 500);
+    if (badge) { badge.textContent = '● REC 00:00'; badge.classList.remove('hidden'); }
+    updateFeatUi();
+    toast('开始录制（本地保存为 WebM）');
+  }
+  function fetchJsonWithTimeout(url, opts, ms) {
+    const ac = new AbortController();
+    const to = setTimeout(() => { try { ac.abort(); } catch (e) {} }, ms || 8000);
+    return fetch(url, Object.assign({ cache: 'no-store', credentials: 'same-origin', signal: ac.signal }, opts || {}))
+      .finally(() => clearTimeout(to));
+  }
+  async function pollOnce() {
+    const my = lv.timerId, cid = lv.cid;
+    if (!lv.open || lv.paused || lv.masked || my !== lv.timerId) return;
+    const img = qEl('lv-img');
+    let delay = lv.low ? 300 : 160;
+    try {
+      const r = await fetch('/api/cameras/' + cid + '/frame.jpg?t=' + Date.now() + (lv.low ? '&q=low' : ''), { cache: 'no-store', credentials: 'same-origin' });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const blob = await r.blob();
+      if (!lv.open || my !== lv.timerId || lv.paused || lv.masked) return;
+      const url = URL.createObjectURL(blob);
+      const old = lv.lastObjUrl;
+      lv.lastObjUrl = url;
+      await new Promise((resolve) => {
+        img.onload = () => { drawRecFrame(); resolve(); };
+        img.onerror = () => resolve();
+        img.src = url;
+      });
+      if (old) setTimeout(() => { try { URL.revokeObjectURL(old); } catch (e) {} }, 1200);
+      setMsg('');
+    } catch (e) {
+      if (lv.open && my === lv.timerId) {
+        const hasFrame = img && img.naturalWidth > 0;
+        if (!hasFrame) setMsg('等待画面…' + (apiErr(e) ? '（' + apiErr(e) + '）' : ''));
+        delay = 900;
+      }
+    }
+    if (lv.open && my === lv.timerId && !lv.paused && !lv.masked) {
+      lv.timer = setTimeout(pollOnce, delay);
+    }
+  }
+  function startPoll() {
+    stopPoll();
+    if (!lv.open || lv.paused || lv.masked) return;
+    const my = lv.timerId;
+    pollOnce();
+  }
+  async function snapshot() {
+    if (lv.masked) { toast('镜头已遮蔽，无法截图'); return; }
+    try {
+      const r = await fetch('/api/cameras/' + lv.cid + '/frame.jpg?t=' + Date.now(), { cache: 'no-store', credentials: 'same-origin' });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const blob = await r.blob();
+      const url = URL.createObjectURL(blob);
+      const im = new Image();
+      await new Promise((res, rej) => { im.onload = res; im.onerror = () => rej(new Error('图片解析失败')); im.src = url; });
+      const c = document.createElement('canvas');
+      c.width = im.naturalWidth; c.height = im.naturalHeight;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#000'; ctx.fillRect(0, 0, c.width, c.height);
+      if (lv.flip) { ctx.translate(c.width, c.height); ctx.rotate(Math.PI); }
+      ctx.drawImage(im, 0, 0);
+      URL.revokeObjectURL(url);
+      c.toBlob(b => {
+        if (!b) { toast('截图失败'); return; }
+        downloadBlob(b, sanitizeName(camName(lv.cam)) + '_' + stamp() + '.jpg');
+        toast('截图已保存');
+      }, 'image/jpeg', 0.95);
+    } catch (e) {
+      toast('截图失败：' + apiErr(e));
+    }
+  }
+  async function toggleMask() {
+    if (!can('ptz')) { toast('当前账户没有「云台控制」权限'); return; }
+    if (lv.busy) return;
+    const target = !lv.masked;
+    lv.busy = true; updateFeatUi();
+    try {
+      const r = await api('/api/cameras/' + lv.cid + '/privacy-mask', {
+        method: 'POST', body: JSON.stringify({ enabled: target }),
+      });
+      lv.masked = !!target;
+      if (lv.cam) lv.cam.privacy_masked = lv.masked;
+      if (lv.masked) {
+        stopPoll(); stopAudio(); if (lv.soundOn) { lv.soundOn = false; }
+        if (lv.recording) stopRecording(false);
+        setMsg('');
+      } else {
+        if (!lv.paused) startPoll();
+        if (lv.soundOn && !lv.paused) startAudio();
+      }
+      applyMaskUi(); updateControlUi();
+      toast(lv.masked ? '镜头已遮蔽（已转向底座）' : (r && r.restore_error ? '已解除遮蔽，但恢复原视角失败：' + r.restore_error : '已解除遮蔽，恢复原视角'));
+    } catch (e) {
+      toast('镜头遮蔽失败：' + apiErr(e));
+    } finally {
+      lv.busy = false; updateFeatUi();
+    }
+  }
+  function togglePause() {
+    if (lv.masked) { toast('镜头已遮蔽，请先解除遮蔽'); return; }
+    lv.paused = !lv.paused;
+    if (lv.paused) {
+      stopPoll(); stopAudio();
+      if (lv.recording) stopRecording(false);
+    } else {
+      setMsg('正在连接画面…');
+      startPoll();
+      if (lv.soundOn) startAudio();
+    }
+    updateControlUi();
+  }
+  function toggleSound() {
+    if (lv.masked || lv.paused) { toast('请先恢复画面后再开启声音'); return; }
+    if (lv.soundOn) { stopAudio(); lv.soundOn = false; }
+    else { lv.soundOn = true; startAudio(); }
+    updateControlUi();
+  }
+  function toggleQuality() {
+    lv.low = !lv.low;
+    updateControlUi();
+    if (!lv.paused && !lv.masked) startPoll();
+    toast(lv.low ? '已切换为流畅画质' : '已切换为高清画质');
+  }
+  function toggleFlip() {
+    lv.flip = !lv.flip;
+    try { localStorage.setItem('camhub_live_flip_' + lv.cid, lv.flip ? '1' : '0'); } catch (e) {}
+    qEl('lv-page').classList.toggle('lv-flip', lv.flip);
+    updateFeatUi();
+    drawRecFrame();
+    toast(lv.flip ? '画面已翻转 180°' : '画面已恢复原始方向');
+  }
+  async function toggleFullscreen() {
+    const page = qEl('lv-page');
+    try {
+      if (document.fullscreenElement === page) await document.exitFullscreen();
+      else if (page.requestFullscreen) await page.requestFullscreen();
+      else toast('当前浏览器不支持全屏');
+    } catch (e) { toast('全屏失败：' + apiErr(e)); }
+    updateControlUi();
+  }
+  function openLive(cid) {
+    if (!can('live')) { toast('当前账户没有「实时预览」权限'); return; }
+    const cam = state.cams.find(c => Number(c.id) === Number(cid));
+    if (!cam) { toast('摄像头不存在或已删除'); return; }
+    if (lv.open) closeLive(false);
+    lv.cid = Number(cid); lv.cam = cam; lv.open = true; lv.paused = false;
+    window.__camhubSingleLive = true;
+    detachPlayersByPrefix('card-');
+    document.querySelectorAll('#cam-grid video.preview').forEach(v => { try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {} });
+    document.querySelectorAll('#cam-grid .preview-fallback').forEach(img => { try { detachLiveFallback(img); } catch (e) {} });
+    lv.soundOn = false; lv.low = false; lv.busy = false; lv.masked = !!cam.privacy_masked;
+    lv.recording = false; lv.recorder = null; lv.recChunks = []; lv.recCanvas = null; lv.recCtx = null; lv.recStream = null;
+    let flip = false;
+    try {
+      const saved = localStorage.getItem('camhub_live_flip_' + cid);
+      flip = saved === null ? !!cam.ptz_inverted : saved === '1';
+    } catch (e) { flip = !!cam.ptz_inverted; }
+    lv.flip = flip;
+    const page = qEl('lv-page');
+    page.classList.remove('hidden');
+    page.classList.toggle('lv-flip', lv.flip);
+    page.dataset.ptzCid = String(cid);
+    qEl('lv-title').textContent = cam.name || '实况';
+    const img = qEl('lv-img');
+    img.removeAttribute('src');
+    img.onload = null; img.onerror = null;
+    revokeFrameUrl();
+    const ptzBox = qEl('lv-ptz');
+    ptzBox.innerHTML = can('ptz') ? '<div class="ptz-pad">' + padButtons() + '</div>' : '<div class="hint">当前账户没有云台控制权限</div>';
+    applyMaskUi();
+    updateControlUi();
+    updateFeatUi();
+    document.body.style.overflow = 'hidden';
+    if (lv.masked) { setMsg(''); }
+    else {
+      setMsg('正在连接画面…');
+      startPoll();
+    }
+  }
+  function closeLive(saveRec) {
+    if (!lv.open) return;
+    stopPoll(); stopAudio();
+    if (lv.recording) stopRecording(saveRec !== false);
+    revokeFrameUrl();
+    lv.open = false;
+    window.__camhubSingleLive = false;
+    const page = qEl('lv-page');
+    if (document.fullscreenElement === page) { try { document.exitFullscreen(); } catch (e) {} }
+    page.classList.add('hidden');
+    page.classList.remove('lv-flip');
+    page.dataset.ptzCid = '';
+    const img = qEl('lv-img');
+    if (img) { img.removeAttribute('src'); img.onload = null; img.onerror = null; }
+    document.body.style.overflow = '';
+    lv.cid = 0; lv.cam = null; lv.soundOn = false; lv.paused = false; lv.masked = false;
+    try { loadCams(); } catch (e) {}
+  }
+
+  const page = qEl('lv-page');
+  if (!page) return;
+  qEl('lv-back').addEventListener('click', () => closeLive(true));
+  qEl('lv-pause').addEventListener('click', togglePause);
+  qEl('lv-sound').addEventListener('click', toggleSound);
+  qEl('lv-quality').addEventListener('click', toggleQuality);
+  qEl('lv-fullscreen').addEventListener('click', toggleFullscreen);
+  qEl('lv-priv-btn').addEventListener('click', toggleMask);
+  qEl('lv-feats').addEventListener('click', ev => {
+    const b = ev.target.closest('.lv-feat');
+    if (!b) return;
+    const act = b.dataset.act;
+    if (act === 'ptz') { /* 云台面板始终显示 */ }
+    else if (act === 'snapshot') snapshot();
+    else if (act === 'record') { if (lv.recording) stopRecording(true); else startRecording(); }
+    else if (act === 'flip') toggleFlip();
+    else if (act === 'mask') toggleMask();
+  });
+  document.addEventListener('fullscreenchange', updateControlUi);
+  document.addEventListener('keydown', ev => {
+    if (ev.key === 'Escape' && lv.open && !document.fullscreenElement) closeLive(true);
+  });
+  window.addEventListener('resize', () => { if (lv.open) updateControlUi(); });
+  window.openWatchSingle = openLive;
+  window.openLive = openLive;
+  const grid = qEl('cam-grid');
+  if (grid) {
+    grid.addEventListener('click', ev => {
+      if (ev.target.closest('button, a, .ptz-pad, .snd-btn, .info')) return;
+      const card = ev.target.closest('.card');
+      if (!card) return;
+      if (!can('live')) return;
+      openLive(Number(card.dataset.cid));
+    });
+  }
+})();
+</script>
+
 </body>
 </html>
