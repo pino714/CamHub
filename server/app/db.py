@@ -5,7 +5,7 @@ import time
 from pathlib import Path
 
 CAMERA_FIELDS = ("name", "rtsp_url", "sub_rtsp_url", "onvif_url", "enabled", "record",
-                 "motion_enabled", "sensitivity")
+                 "motion_enabled", "sensitivity", "ptz_inverted")
 
 
 class Database:
@@ -84,6 +84,11 @@ class Database:
                     snapshot_url TEXT NOT NULL DEFAULT ''
                 );
                 CREATE INDEX IF NOT EXISTS idx_notifications_ts ON notifications(ts DESC);
+                CREATE TABLE IF NOT EXISTS recording_meta (
+                    file TEXT PRIMARY KEY,
+                    duration REAL NOT NULL DEFAULT 0,
+                    created_at REAL NOT NULL DEFAULT 0
+                );
                 """
             )
             # 兼容旧库：给 auth_tokens 补齐会话元信息字段
@@ -98,11 +103,12 @@ class Database:
             ):
                 if name not in cols:
                     self._conn.execute(f"ALTER TABLE auth_tokens ADD COLUMN {name} {ddl}")
-            # 兼容旧库：cameras 增加子码流地址、手动 ONVIF 设备服务地址
+            # 兼容旧库：cameras 增加子码流地址、手动 ONVIF 设备服务地址、倒装安装（云台反向）
             ccols = {row[1] for row in self._conn.execute("PRAGMA table_info(cameras)").fetchall()}
             for cname, cddl in (
                 ("sub_rtsp_url", "TEXT NOT NULL DEFAULT ''"),
                 ("onvif_url", "TEXT NOT NULL DEFAULT ''"),
+                ("ptz_inverted", "INTEGER NOT NULL DEFAULT 0"),
             ):
                 if cname not in ccols:
                     self._conn.execute(f"ALTER TABLE cameras ADD COLUMN {cname} {cddl}")
@@ -202,13 +208,13 @@ class Database:
         return dict(row) if row else None
 
     def add_camera(self, name, rtsp_url, enabled=True, record=True, motion_enabled=True, sensitivity=5.0,
-                   sub_rtsp_url="", onvif_url=""):
+                   sub_rtsp_url="", onvif_url="", ptz_inverted=False):
         with self._lock:
             cur = self._conn.execute(
                 "INSERT INTO cameras (name, rtsp_url, sub_rtsp_url, onvif_url, enabled, record, motion_enabled,"
-                " sensitivity, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                " sensitivity, ptz_inverted, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
                 (name, rtsp_url, sub_rtsp_url or "", onvif_url or "", int(enabled), int(record),
-                 int(motion_enabled), float(sensitivity), time.time()),
+                 int(motion_enabled), float(sensitivity), int(bool(ptz_inverted)), time.time()),
             )
             self._conn.commit()
             cid = cur.lastrowid
@@ -221,7 +227,7 @@ class Database:
         vals = []
         for k in keys:
             v = fields[k]
-            if k in ("enabled", "record", "motion_enabled"):
+            if k in ("enabled", "record", "motion_enabled", "ptz_inverted"):
                 v = int(bool(v))
             elif k == "sensitivity":
                 v = float(v)
@@ -334,6 +340,23 @@ class Database:
                 (key, str(value)),
             )
             self._conn.commit()
+
+    # ---------- 录像时长元数据（仅移动侦测拼接片段等变长录像） ----------
+    def set_recording_meta(self, filename: str, duration: float):
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO recording_meta (file, duration, created_at) VALUES (?,?,?)"
+                " ON CONFLICT(file) DO UPDATE SET duration=excluded.duration, created_at=excluded.created_at",
+                (filename, float(duration), time.time()),
+            )
+            self._conn.commit()
+
+    def get_recording_meta(self, filename: str):
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT duration FROM recording_meta WHERE file=?", (filename,)
+            ).fetchone()
+        return float(row["duration"]) if row and row["duration"] else None
 
     # ---------- auth tokens（登录会话 / 回放令牌，持久化以支持容器重启后保持登录） ----------
     def save_token(self, kind: str, token_hash: str, expires_at: float,
