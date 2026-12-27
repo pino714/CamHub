@@ -6,17 +6,17 @@ CamHub 是一套自托管的局域网摄像头集中管理系统：**服务端**
 
 ## 下载 Android 客户端
 
-**直接下载 APK：[CamHub Android v1.6.6](https://github.com/pino714/CamHub/releases/download/android-v1.6.6/CamHub-v1.6.6.apk)**（约 8.6 MB，支持 Android 7.0 及以上）
+最新 APK 与源码包请前往 [Releases](https://github.com/pino714/CamHub/releases) 下载。
 
+- 当前服务端源码版本：**v1.13.0**；Android 客户端源码版本：**v1.7.2**（Android 7.0 及以上）。
 - 安装后填写服务端地址（如 `http://192.168.1.100:5050`）即可登录。
-- APK SHA-256：`37b608566ace92221af41a674c0f360e5c8a576b484d579de11064e865efd920`
-- 全部版本见 [Releases](https://github.com/pino714/CamHub/releases)。
+- 也可以从 `android/` 目录按源码构建 APK，步骤见[下载与构建 Android 客户端](#下载与构建-android-客户端)。
 
 ## 功能概览
 
 | 模块 | 能力 |
 | --- | --- |
-| 实时预览 | Web 与 App 实时画面，自动九宫格预览墙、清晰度切换、单画面遮罩、全屏预览 |
+| 实时预览 | Web 与 App 实时画面，自动九宫格预览墙、清晰度切换、单画面遮罩、全屏预览；APP 单路实况页支持竖屏画框 + 播放/暂停、声音、清晰度、全屏，以及云台、截图、本地录制、画面翻转、镜头遮蔽（云台物理转向底部并保存/恢复视角） |
 | 录像回放 | 按摄像头 / 日期查看，24 小时时间轴缩放与跳转、指定时刻跳转、自动连播、0.5×–2.0× 倍速、片段省略与导出、下载 |
 | 云台控制 | ONVIF PTZ 方向、停止、变焦、预置位，全屏面板操作 |
 | 移动侦测 | 基于子码流帧差检测，支持灵敏度、区域/时段、触发录像标记与事件记录 |
@@ -25,7 +25,7 @@ CamHub 是一套自托管的局域网摄像头集中管理系统：**服务端**
 | 安全 | 录像 AES 加密、录放密码、应用锁与指纹/面容解锁、会话管理、审计日志、异常告警 |
 | 声音 | Web / App 实时收听；回放支持声音开关 |
 | 设备接入 | 支持 TP-Link 及通用 RTSP / ONVIF 摄像头，支持主/子码流与自定义 ONVIF 地址 |
-| 设置 | Web 设置页与 App 内置设置页：通知类型/敏感度、免打扰、账户与密码管理等 |
+| 设置 | Web 设置页与 App 内置设置页：通知类型/敏感度、免打扰、账户与密码管理；存储与录像支持容量上限、保存完整录像或仅保存移动侦测视频、完整录像单段 1–30 分钟、事件前后保留时长（秒/分钟） |
 
 ## 项目结构
 
@@ -117,7 +117,7 @@ uvicorn app.main:app --host 0.0.0.0 --port 5050
 
 ## 下载与构建 Android 客户端
 
-**免编译安装：** 直接下载 [CamHub-v1.6.6.apk](https://github.com/pino714/CamHub/releases/download/android-v1.6.6/CamHub-v1.6.6.apk) 安装即可（Android 7.0+）。
+**免编译安装：** 前往 [Releases](https://github.com/pino714/CamHub/releases) 下载最新 APK 安装即可（Android 7.0+）。
 
 如需从源码构建，环境要求：JDK 17、Android SDK（platform 33、build-tools 34.0.0）、Android Studio 或 Gradle 8.5。
 
@@ -139,11 +139,11 @@ export ANDROID_HOME=/path/to/Android/Sdk
 通用参数已内建在 `server/Dockerfile` 的默认环境变量中，正常部署**不需要**在 Compose 或 Unraid 里逐项配置：
 
 - 数据目录 `/config`、录像目录 `/recordings`
-- 录像每 5 分钟一段（容量上限默认 200 GB，可在 Compose 中通过 `RECORDINGS_LIMIT_GB` 调整）
+- 录像默认完整保存、每 5 分钟一段（可在 Web / App「设置 → 存储与录像」中调整保存策略）；容量上限默认 200 GB，可在 Compose 中通过 `RECORDINGS_LIMIT_GB` 调整
 - 实时预览、移动侦测、低清预览帧等默认参数
 - 默认时区 `Asia/Shanghai`
 
-移动侦测、通知类型/敏感度、权限与账户等日常设置直接在 Web 页面「设置」中修改；录像容量上限也可在 Web 设置页临时调整，但推荐直接在 Compose 环境变量中固定。
+移动侦测、通知类型/敏感度、权限与账户、录像保存策略（完整录像 / 仅移动侦测视频、分段时长、事件前后保留时长）等日常设置直接在 Web 或 App「设置」中修改；录像容量上限也可在 Web 设置页临时调整，但推荐直接在 Compose 环境变量中固定。
 
 通常只需要按需关注以下环境变量：
 
@@ -155,7 +155,7 @@ export ANDROID_HOME=/path/to/Android/Sdk
 | `COOKIE_SECURE` | `0` | 通过 HTTPS 反向代理访问时设为 `1` |
 | `TRUSTED_PROXIES` | 空 | 通过反向代理访问时填写代理 IP |
 
-只有需要调整实时预览清晰度、录像分段时长等高级参数时，才修改 `server/Dockerfile` 中的 `ENV` 默认值，然后按上文「本地源码构建」方式重新构建镜像。
+只有需要调整实时预览清晰度、移动侦测帧率等高级参数时，才修改 `server/Dockerfile` 中的 `ENV` 默认值；录像保存策略与分段时长请直接在 Web / App 设置页调整。修改镜像默认值后需重新构建镜像。
 
 ## 摄像头兼容性说明
 
