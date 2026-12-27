@@ -6,6 +6,7 @@ import re
 import select
 import shutil
 import subprocess
+import tempfile
 import threading
 import time
 from collections import deque
@@ -24,7 +25,16 @@ PREVIEW_DIR = CONFIG_DIR / "previews"
 SNAPSHOT_DIR = CONFIG_DIR / "snapshots"
 LOG_DIR = CONFIG_DIR / "logs"
 
-SEGMENT_SECONDS = int(os.environ.get("SEGMENT_SECONDS", "300"))  # 每 5 分钟一段
+SEGMENT_SECONDS = int(os.environ.get("SEGMENT_SECONDS", "300"))  # 兼容旧配置：默认每 5 分钟一段
+DEFAULT_SEGMENT_MINUTES = max(1, min(30, int(round(SEGMENT_SECONDS / 60.0))))
+DEFAULT_RECORD_MODE = "full"
+LEGACY_SEGMENT_SECONDS = 300  # 旧版完整录像固定 300 秒一段，缺元数据时用于时间轴/导出兜底
+DEFAULT_MOTION_PRE_SECONDS = 10
+DEFAULT_MOTION_POST_SECONDS = 10
+MAX_MOTION_PADDING_SECONDS = 1800  # 移动侦测前后保留最长 30 分钟
+RECORD_BUFFER_SECONDS = 2  # 仅移动侦测模式下，环形缓冲分片长度（秒）
+MOTION_FINALIZE_DELAY = 6.0  # 事件结束后等待缓冲分片收尾再拼接
+MOTION_BUFFER_DIR = RECORDINGS_DIR / ".motion_buffer"
 DEFAULT_LIMIT_GB = float(os.environ.get("RECORDINGS_LIMIT_GB", "200"))
 DEFAULT_SENSITIVITY = 5.0
 
@@ -96,6 +106,7 @@ class CameraWorker:
         self.proc_motion = None
         self.proc_live = None
         self.run_dir = RECORDINGS_DIR / f"cam{self.cid}"
+        self.buffer_dir = MOTION_BUFFER_DIR / f"cam{self.cid}"
         self.log_path = LOG_DIR / f"cam{self.cid}.log"
         self.live_fifo = LIVE_DIR / f"cam{self.cid}.fifo"
         self.status = {
@@ -108,6 +119,12 @@ class CameraWorker:
             "motion_restarts": 0,
         }
         self._threads = []
+        # 仅移动侦测模式：识别事件并用环形缓冲拼出事件前后片段
+        self._clip_tracking = False
+        self._motion_mode_since = None
+        self._clip_last_event_id = None
+        self._pending_events = {}
+        self._clip_attempts = {}
         # 实时预览帧广播：_frame_seq 递增，多个 MJPEG 客户端共享同一份最新帧
         self._frame_cond = threading.Condition()
         self._frame_seq = 0
@@ -126,7 +143,13 @@ class CameraWorker:
                 os.mkfifo(self.live_fifo, 0o600)
             except OSError as e:
                 self._log(f"create live fifo failed: {e}")
-        threads = [(self._record_loop, f"rec-{self.cid}"), (self._motion_loop, f"mot-{self.cid}")]
+        if self.cam.get("record", 1) and self.manager.recording_config()["mode"] == "motion":
+            self._enter_motion_tracking()
+        threads = [
+            (self._record_loop, f"rec-{self.cid}"),
+            (self._motion_loop, f"mot-{self.cid}"),
+            (self._motion_clip_loop, f"clip-{self.cid}"),
+        ]
         if LIVE_FMP4:
             # 先启动 FIFO 读端，ffmpeg 写端打开时才不会阻塞录像进程
             threads.append((self._live_fifo_loop, f"fmp4-{self.cid}"))
@@ -213,8 +236,7 @@ class CameraWorker:
                     except OSError:
                         pass
 
-    def _rec_cmd(self):
-        out = str(self.run_dir / f"cam{self.cid}_%Y%m%d_%H%M%S.mp4")
+    def _rec_cmd(self, out_pattern: str, segment_seconds: int):
         cmd = [
             "ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-nostdin",
             "-rtsp_transport", "tcp",
@@ -224,13 +246,13 @@ class CameraWorker:
             "-map", "0:v:0", "-map", "0:a:0?", "-c:v", "copy",
             "-c:a", "aac", "-b:a", "64k", "-ac", "1", "-ar", "16000",
             "-sn", "-dn",
-            "-f", "segment", "-segment_time", str(SEGMENT_SECONDS),
+            "-f", "segment", "-segment_time", str(int(segment_seconds)),
             "-reset_timestamps", "1", "-strftime", "1",
             "-segment_format", "mp4",
             # faststart：标准 MP4（moov 前置）。分片式 MP4（empty_moov）没有 sidx 索引，
             # ExoPlayer 等播放器会判为不可拖动进度条；改成 standard MP4 后任意播放器都能 seek。
             "-segment_format_options", "movflags=+faststart",
-            out,
+            out_pattern,
         ]
         if LIVE_SOURCE == "main":
             # 同一路输入再输出一份 MJPEG 帧到 stdout，供网页实时预览（高码率主码流）
@@ -353,8 +375,22 @@ class CameraWorker:
             self.status["recording"] = False
             return
         while not self.stop_event.is_set():
-            cmd = self._rec_cmd()
-            self._log("start record: " + " ".join(mask_url(x) for x in cmd))
+            cfg = self.manager.recording_config()
+            if cfg["mode"] == "motion":
+                if not self._clip_tracking:
+                    self._enter_motion_tracking()
+                self.buffer_dir.mkdir(parents=True, exist_ok=True)
+                out_dir = self.buffer_dir
+                out_pattern = str(self.buffer_dir / "buf_%Y%m%d_%H%M%S.mp4")
+                seg_seconds = RECORD_BUFFER_SECONDS
+            else:
+                self._clip_tracking = False
+                out_dir = self.run_dir
+                out_pattern = str(self.run_dir / f"cam{self.cid}_%Y%m%d_%H%M%S.mp4")
+                seg_seconds = cfg["segment_seconds"]
+            cmd = self._rec_cmd(out_pattern, seg_seconds)
+            self._log(f"start record ({cfg['mode']}, {seg_seconds}s): "
+                      + " ".join(mask_url(x) for x in cmd))
             try:
                 logf = open(self.log_path, "a", encoding="utf-8")
                 use_pipe = LIVE_SOURCE == "main"
@@ -371,6 +407,7 @@ class CameraWorker:
             start_ts = time.time()
             last_check = time.time()
             buf = bytearray()
+            config_changed = False
             while proc.poll() is None and not self.stop_event.is_set():
                 if use_pipe and proc.stdout is not None:
                     try:
@@ -385,9 +422,12 @@ class CameraWorker:
                         time.sleep(0.5)
                 else:
                     time.sleep(1)
+                if self.manager.recording_config()["rev"] != cfg["rev"]:
+                    config_changed = True
+                    break
                 if time.time() - last_check >= 20:
                     last_check = time.time()
-                    newest = self._newest_mtime()
+                    newest = self._newest_mtime(out_dir)
                     last_activity = max(start_ts, newest)
                     if time.time() - last_activity > RECORD_STALL_SECONDS:
                         self._log("record watchdog: no new segments, restarting")
@@ -398,6 +438,7 @@ class CameraWorker:
                     proc.stdout.close()
             except Exception:
                 pass
+            self._drop_incomplete_segments(out_dir, start_ts)
             try:
                 logf.close()
             except Exception:
@@ -405,14 +446,41 @@ class CameraWorker:
             self.status["recording"] = False
             if self.stop_event.is_set():
                 break
+            if config_changed:
+                self._log("recording settings changed, restarting record process")
+                self.stop_event.wait(0.5)
+                continue
             self.status["rec_restarts"] += 1
             self._log("record ffmpeg exited, restart in 3s")
             self.stop_event.wait(3)
 
-    def _newest_mtime(self) -> float:
-        newest = 0.0
+    def _drop_incomplete_segments(self, out_dir, since_ts: float):
+        """进程结束/切换配置后删掉本次产生的无 moov 半截 MP4，避免留下不可播放文件。"""
         try:
-            for e in os.scandir(self.run_dir):
+            entries = list(os.scandir(out_dir))
+        except OSError:
+            return
+        for e in entries:
+            if not e.name.endswith(".mp4") or e.name.startswith("."):
+                continue
+            try:
+                st = e.stat()
+            except OSError:
+                continue
+            if st.st_size <= 0 or st.st_mtime < since_ts - 2:
+                continue
+            if not _mp4_has_moov(e.path):
+                self._log(f"drop incomplete segment: {e.name}")
+                try:
+                    os.remove(e.path)
+                except OSError:
+                    pass
+
+    def _newest_mtime(self, directory=None) -> float:
+        newest = 0.0
+        directory = directory or self.run_dir
+        try:
+            for e in os.scandir(directory):
                 try:
                     mt = e.stat().st_mtime
                     if mt > newest:
@@ -422,6 +490,267 @@ class CameraWorker:
         except OSError:
             pass
         return newest
+
+    # ---------- 仅移动侦测模式：事件前后片段拼接 ----------
+    def _enter_motion_tracking(self):
+        self._clip_tracking = True
+        self._motion_mode_since = time.time()
+        try:
+            evs = self.manager.db.list_events(camera_id=self.cid, limit=1)
+            self._clip_last_event_id = max([int(e["id"]) for e in evs] or [0])
+        except Exception:
+            self._clip_last_event_id = 0
+        self._log("motion-only recording enabled: pre/post clip capture active")
+
+    @staticmethod
+    def _buf_file_ts(name: str):
+        if not (name.startswith("buf_") and name.endswith(".mp4")):
+            return None
+        try:
+            return time.mktime(time.strptime(name[4:-4], "%Y%m%d_%H%M%S"))
+        except Exception:
+            return None
+
+    def _list_buffer_chunks(self):
+        items = []
+        try:
+            entries = list(os.scandir(self.buffer_dir))
+        except OSError:
+            return items
+        for e in entries:
+            if not e.name.endswith(".mp4"):
+                continue
+            ts = self._buf_file_ts(e.name)
+            if ts is None:
+                continue
+            try:
+                st = e.stat()
+            except OSError:
+                continue
+            if st.st_size <= 0:
+                continue
+            items.append({"path": Path(e.path), "name": e.name, "start": ts,
+                          "mtime": st.st_mtime, "size": st.st_size})
+        items.sort(key=lambda x: (x["start"], x["name"]))
+        for i, c in enumerate(items):
+            nxt = items[i + 1]["start"] if i + 1 < len(items) and items[i + 1]["start"] > c["start"] else None
+            c["end"] = nxt if nxt is not None else max(c["start"] + RECORD_BUFFER_SECONDS, c["mtime"])
+        return items
+
+    def _motion_clip_loop(self):
+        while not self.stop_event.is_set():
+            try:
+                self._clip_tick()
+            except Exception as e:  # noqa: BLE001
+                self._log(f"motion clip loop error: {e}")
+            self.stop_event.wait(2.0)
+
+    def _clip_tick(self):
+        if not self._clip_tracking and not self._pending_events and not self.buffer_dir.exists():
+            return
+        now = time.time()
+        cfg = self.manager.recording_config()
+        pre = float(cfg["pre_seconds"])
+        post = float(cfg["post_seconds"])
+
+        # 收集本次“仅移动侦测”开启后的新事件
+        if self._clip_tracking and self._clip_last_event_id is not None:
+            try:
+                evs = self.manager.db.list_events(camera_id=self.cid, limit=100)
+            except Exception:
+                evs = []
+            since = (self._motion_mode_since or 0) - 3.0
+            max_id = self._clip_last_event_id
+            for e in sorted(evs, key=lambda x: int(x["id"])):
+                eid = int(e["id"])
+                if eid <= self._clip_last_event_id:
+                    continue
+                max_id = max(max_id, eid)
+                if float(e.get("started_at") or 0) >= since:
+                    self._pending_events[eid] = e
+            self._clip_last_event_id = max_id
+
+        # 刷新已登记事件的 ended_at 等字段
+        for eid in list(self._pending_events):
+            fresh = self.manager.db.get_event(eid)
+            if fresh:
+                self._pending_events[eid] = fresh
+
+        # 合并相邻/重叠的移动侦测窗口，事件结束并等待后处理后拼接成单个 MP4
+        while self._pending_events:
+            evs = sorted(self._pending_events.values(),
+                         key=lambda e: (float(e["started_at"]), int(e["id"])))
+            first = evs[0]
+            if first.get("ended_at") is None:
+                break
+            win_start = float(first["started_at"]) - pre
+            win_end = float(first["ended_at"]) + post
+            cluster_ids = [int(first["id"])]
+            wait_more = False
+            for e in evs[1:]:
+                if float(e["started_at"]) - pre > win_end + 1.0:
+                    break
+                if e.get("ended_at") is None:
+                    wait_more = True
+                    break
+                win_end = max(win_end, float(e["ended_at"]) + post)
+                cluster_ids.append(int(e["id"]))
+            if wait_more:
+                break
+            if now < win_end + MOTION_FINALIZE_DELAY:
+                break
+            ok = self._build_motion_clip(win_start, win_end)
+            if ok:
+                for eid in cluster_ids:
+                    self._pending_events.pop(eid, None)
+                    self._clip_attempts.pop(eid, None)
+            else:
+                for eid in cluster_ids:
+                    self._clip_attempts[eid] = self._clip_attempts.get(eid, 0) + 1
+                if max(self._clip_attempts.get(eid, 0) for eid in cluster_ids) >= 3:
+                    self._log(f"motion clip build failed after retries, skip events {cluster_ids}")
+                    for eid in cluster_ids:
+                        self._pending_events.pop(eid, None)
+                        self._clip_attempts.pop(eid, None)
+                else:
+                    break
+
+        # 清理不再需要的环形缓冲分片，保留预录时长和待处理事件窗口
+        chunks = self._list_buffer_chunks()
+        if chunks:
+            earliest = None
+            if self._pending_events:
+                earliest = min(float(e.get("started_at") or now) - pre
+                               for e in self._pending_events.values())
+            if self._clip_tracking:
+                threshold = now - pre - RECORD_BUFFER_SECONDS - 8.0
+            else:
+                threshold = now + 10 ** 9
+            if earliest is not None:
+                threshold = min(threshold, earliest - 2.0)
+            for i, c in enumerate(chunks):
+                if self._clip_tracking and i == len(chunks) - 1:
+                    continue  # 最新一片可能仍在写入
+                if c["end"] <= threshold and now - c["mtime"] > 1.0:
+                    try:
+                        c["path"].unlink()
+                    except OSError:
+                        pass
+        try:
+            for e in os.scandir(self.buffer_dir):
+                if not e.name.endswith(".mp4") and not e.name.endswith(".txt") and self._clip_tracking:
+                    continue
+                if not e.name.endswith(".mp4") and now - e.stat().st_mtime > 120:
+                    try:
+                        os.remove(e.path)
+                    except OSError:
+                        pass
+        except OSError:
+            pass
+
+    @staticmethod
+    def _probe_duration(path) -> float:
+        try:
+            proc = subprocess.run(
+                ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                 "-of", "default=nw=1:nk=1", str(path)],
+                capture_output=True, text=True, timeout=15,
+            )
+            if proc.returncode == 0:
+                val = float((proc.stdout or "").strip().splitlines()[0])
+                if val > 0:
+                    return val
+        except Exception:
+            pass
+        return 0.0
+
+    def _build_motion_clip(self, start_ts: float, end_ts: float) -> bool:
+        chunks = self._list_buffer_chunks()
+        if not chunks:
+            return False
+        now = time.time()
+        selected = [c for c in chunks
+                    if c["end"] > start_ts - 2.0 and c["start"] < end_ts + RECORD_BUFFER_SECONDS]
+        if not selected:
+            return False
+        usable = []
+        last_idx = len(selected) - 1
+        for i, c in enumerate(selected):
+            # 只校验刚写入不久的分片是否已有 moov，避免对大段预录缓冲反复读取
+            if (i == last_idx or now - c["mtime"] < 10.0) and not _mp4_has_moov(c["path"]):
+                continue
+            usable.append(c)
+        if not usable:
+            return False
+        first = usable[0]
+        last = usable[-1]
+        clip_from = max(start_ts, first["start"])
+        clip_to = min(end_ts, max(last["end"], clip_from + 0.5))
+        trim_off = max(0.0, clip_from - first["start"])
+        trim_dur = max(0.5, clip_to - clip_from)
+
+        self.run_dir.mkdir(parents=True, exist_ok=True)
+        dest = None
+        out_name = None
+        base_ts = int(start_ts)
+        for bump in range(0, 600):
+            lt = time.localtime(base_ts + bump)
+            name = f"cam{self.cid}_{time.strftime('%Y%m%d_%H%M%S', lt)}.mp4"
+            cand = self.run_dir / name
+            if not cand.exists() and not cand.with_name(cand.name + ENC_SUFFIX).exists():
+                dest = cand
+                out_name = name
+                break
+        if dest is None:
+            self._log("motion clip: no free output filename")
+            return False
+        tmp_out = dest.with_name("." + dest.stem + ".building")
+        tmp_list = None
+        try:
+            with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as lf:
+                tmp_list = lf.name
+                for c in usable:
+                    p = c["path"].as_posix().replace("'", "'\\''")
+                    lf.write(f"file '{p}'\n")
+            cmd = [
+                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                "-f", "concat", "-safe", "0", "-i", tmp_list,
+            ]
+            if trim_off > 0.05 or trim_dur < max(0.5, (last["end"] - first["start"]) - 0.25):
+                cmd += ["-ss", f"{trim_off:.3f}", "-t", f"{trim_dur:.3f}"]
+            cmd += [
+                "-c", "copy", "-avoid_negative_ts", "make_zero",
+                "-movflags", "+faststart", "-f", "mp4", str(tmp_out),
+            ]
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+            if proc.returncode != 0 or not tmp_out.is_file() or tmp_out.stat().st_size <= 0:
+                self._log("motion clip ffmpeg failed: " + (proc.stderr or "").strip()[-300:])
+                try:
+                    tmp_out.unlink(missing_ok=True)
+                except Exception:
+                    pass
+                return False
+            duration = self._probe_duration(tmp_out) or max(0.5, trim_dur)
+            os.replace(tmp_out, dest)
+            try:
+                self.manager.db.set_recording_meta(out_name, duration)
+            except Exception:
+                pass
+            self._log(f"motion clip saved: {out_name} ({duration:.1f}s)")
+            return True
+        except Exception as e:  # noqa: BLE001
+            self._log(f"motion clip error: {e}")
+            try:
+                tmp_out.unlink(missing_ok=True)
+            except Exception:
+                pass
+            return False
+        finally:
+            if tmp_list:
+                try:
+                    os.remove(tmp_list)
+                except OSError:
+                    pass
 
     # ---------- motion detection ----------
     def _motion_loop(self):
@@ -584,6 +913,8 @@ class CameraManager:
         self.workers = {}
         self._lock = threading.RLock()
         self._stop = threading.Event()
+        self._rec_rev = 1
+        self._rec_cfg = self._load_recording_config()
         self.crypto = RecordingCrypto()
         self.live = LiveHub()
         self.stats = {
@@ -838,6 +1169,68 @@ class CameraManager:
             self._stop.wait(60)
 
     # ---------- settings / retention ----------
+    def _load_recording_config(self):
+        def _int_setting(key, default, lo, hi):
+            raw = self.db.get_setting(key)
+            try:
+                n = int(float(raw)) if raw is not None else int(default)
+            except (TypeError, ValueError):
+                n = int(default)
+            return max(lo, min(hi, n))
+
+        mode = (self.db.get_setting("record_mode") or DEFAULT_RECORD_MODE).strip().lower()
+        if mode not in ("full", "motion"):
+            mode = DEFAULT_RECORD_MODE
+        seg_min = _int_setting("segment_minutes", DEFAULT_SEGMENT_MINUTES, 1, 30)
+        pre = _int_setting("motion_pre_seconds", DEFAULT_MOTION_PRE_SECONDS, 0, MAX_MOTION_PADDING_SECONDS)
+        post = _int_setting("motion_post_seconds", DEFAULT_MOTION_POST_SECONDS, 0, MAX_MOTION_PADDING_SECONDS)
+        return {
+            "rev": self._rec_rev,
+            "mode": mode,
+            "segment_minutes": seg_min,
+            "segment_seconds": seg_min * 60,
+            "pre_seconds": pre,
+            "post_seconds": post,
+        }
+
+    def recording_config(self) -> dict:
+        with self._lock:
+            return dict(self._rec_cfg)
+
+    def set_recording_settings(self, mode=None, segment_minutes=None,
+                               pre_seconds=None, post_seconds=None) -> dict:
+        changed = False
+        if mode is not None:
+            mode = str(mode).strip().lower()
+            if mode not in ("full", "motion"):
+                raise ValueError("录像保存方式只能是 full 或 motion")
+            if self.db.get_setting("record_mode") != mode:
+                changed = True
+            self.db.set_setting("record_mode", mode)
+        if segment_minutes is not None:
+            seg = int(segment_minutes)
+            if seg < 1 or seg > 30:
+                raise ValueError("单段视频长度需在 1–30 分钟之间")
+            if self.db.get_setting("segment_minutes") != str(seg):
+                changed = True
+            self.db.set_setting("segment_minutes", seg)
+        for key, val, label in (
+            ("motion_pre_seconds", pre_seconds, "画面前保留时长"),
+            ("motion_post_seconds", post_seconds, "画面后保留时长"),
+        ):
+            if val is not None:
+                sec = int(val)
+                if sec < 0 or sec > MAX_MOTION_PADDING_SECONDS:
+                    raise ValueError(f"{label}需在 0–{MAX_MOTION_PADDING_SECONDS} 秒之间")
+                if self.db.get_setting(key) != str(sec):
+                    changed = True
+                self.db.set_setting(key, sec)
+        with self._lock:
+            if changed:
+                self._rec_rev += 1
+            self._rec_cfg = self._load_recording_config()
+            return dict(self._rec_cfg)
+
     def limit_gb(self) -> float:
         v = self.db.get_setting("limit_gb")
         if v is None:
@@ -911,6 +1304,13 @@ class CameraManager:
                     if dst.exists() and src.exists():
                         src.unlink()
                         continue
+                    try:
+                        if not self.db.get_recording_meta(src.name):
+                            dur = CameraWorker._probe_duration(src)  # noqa: SLF001
+                            if dur > 0:
+                                self.db.set_recording_meta(src.name, dur)
+                    except Exception:
+                        pass
                     self.crypto.encrypt_file(src)
                 except Exception as e:  # noqa: BLE001
                     print(f"[encrypt] {src.name}: {e}", flush=True)
@@ -922,7 +1322,8 @@ class CameraManager:
         enc_count = 0
         plain_count = 0
         try:
-            for root, _dirs, fnames in os.walk(RECORDINGS_DIR):
+            for root, dirs, fnames in os.walk(RECORDINGS_DIR):
+                dirs[:] = [d for d in dirs if not d.startswith(".")]
                 for fn in fnames:
                     is_enc = fn.endswith(".mp4" + ENC_SUFFIX)
                     if not is_enc and not fn.endswith(".mp4"):
@@ -996,8 +1397,8 @@ class CameraManager:
                     st = e.stat()
                 except OSError:
                     continue
-                # 正在录制的分片还没有收尾（没有 moov），暂不列出，避免播放半截文件
-                if not encrypted and (time.time() - st.st_mtime < SEGMENT_SECONDS + 30) and not _mp4_has_moov(e.path):
+                # 未加密分片必须已有 moov 才可播放；正在写入或异常中断的半截文件不列出
+                if not encrypted and not _mp4_has_moov(e.path):
                     continue
                 cur = by_name.get(logical)
                 # 同一段录像同时存在明文与密文（加密刚完成的瞬间）时优先密文
@@ -1014,6 +1415,10 @@ class CameraManager:
         except OSError:
             return []
         items = list(by_name.values())
+        for it in items:
+            dur = self.db.get_recording_meta(it["file"])
+            if dur:
+                it["duration"] = round(float(dur), 2)
         items.sort(key=lambda x: (x["date"], x["time"]), reverse=True)
         return items[:limit]
 
@@ -1035,7 +1440,7 @@ class CameraManager:
                     est = e.stat()
                 except OSError:
                     continue
-                if not m.group(3) and (time.time() - est.st_mtime < SEGMENT_SECONDS + 30) and not _mp4_has_moov(e.path):
+                if not m.group(3) and not _mp4_has_moov(e.path):
                     continue
                 by_name[logical] = (m.group(1), bool(m.group(3)), est.st_size)
         except OSError:
