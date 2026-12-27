@@ -12,6 +12,7 @@ public class Camera {
     public boolean live = false;
     public boolean recording = false;
     public boolean motion = false;
+    public boolean privacyMasked = false;
     public String statusText = "离线";
     public int statusColor = Color.parseColor("#8B98A8");
 
@@ -27,6 +28,7 @@ public class Camera {
             else if (ev instanceof Number) c.enabled = ((Number) ev).intValue() != 0;
         }
         c.live = o.optBoolean("live", false);
+        c.privacyMasked = o.optBoolean("privacy_masked", false);
         JSONObject st = o.optJSONObject("status");
         if (st != null) {
             c.recording = st.optBoolean("recording", false);
