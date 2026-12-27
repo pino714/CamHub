@@ -318,14 +318,29 @@ public class ApiClient {
 
     /** 云台方向控制：direction 取 up/down/left/right/up-left/.../zoom_in/zoom_out/stop。 */
     public JSONObject ptz(int cameraId, String direction) throws IOException {
+        return ptz(cameraId, direction, 0.3, 0.5);
+    }
+
+    /** 带速度（0.05-1.0）和持续时间（0.1-3.0 秒）的云台控制。 */
+    public JSONObject ptz(int cameraId, String direction, double speed, double duration) throws IOException {
         JSONObject body = new JSONObject();
         try {
             body.put("direction", direction);
-            body.put("speed", 0.3);
-            body.put("duration", 0.5);
+            body.put("speed", speed);
+            body.put("duration", duration);
         } catch (JSONException ignored) {
         }
         return request("POST", "/api/cameras/" + cameraId + "/ptz", body);
+    }
+
+    /** 镜头遮蔽：服务端通过 ONVIF 云台把镜头向下转到限位，解除时恢复原视角。 */
+    public JSONObject privacyMask(int cameraId, boolean enabled) throws IOException {
+        JSONObject body = new JSONObject();
+        try {
+            body.put("enabled", enabled);
+        } catch (JSONException ignored) {
+        }
+        return request("POST", "/api/cameras/" + cameraId + "/privacy-mask", body);
     }
 
     public void logout() {
