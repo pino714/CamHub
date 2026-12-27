@@ -109,9 +109,10 @@ public class LiveFragment extends Fragment {
         adapter = new LiveAdapter(new LiveAdapter.OnCameraClick() {
             @Override
             public void onClick(Camera cam) {
-                Intent i = new Intent(requireContext(), LiveFullscreenActivity.class);
-                i.putExtra(LiveFullscreenActivity.EXTRA_CAMERA_ID, cam.id);
-                i.putExtra(LiveFullscreenActivity.EXTRA_CAMERA_NAME, cam.name);
+                Intent i = new Intent(requireContext(), CameraLiveActivity.class);
+                i.putExtra(CameraLiveActivity.EXTRA_CAMERA_ID, cam.id);
+                i.putExtra(CameraLiveActivity.EXTRA_CAMERA_NAME, cam.name);
+                i.putExtra(CameraLiveActivity.EXTRA_PRIVACY_MASKED, cam.privacyMasked);
                 startActivity(i);
             }
         });
@@ -305,7 +306,7 @@ public class LiveFragment extends Fragment {
         long enabled = 0;
         for (Camera c : cams) if (c.enabled) enabled++;
         tvHint.setText("共 " + cams.size() + " 路（启用 " + enabled + "）· " + qualityLabel(cams.size())
-                + " · 点画面全屏 · " + timeFmt.format(new Date()));
+                + " · 点画面进入实况 · " + timeFmt.format(new Date()));
     }
 
     /** 计算列数并把可用宽度/列数/模式交给适配器，瓦片高度由实际画面比例决定。 */
