@@ -112,12 +112,18 @@
   .sec-tag { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: 11px; background: var(--panel2); color: var(--muted); border: 1px solid var(--border); }
   .sec-tag.ok { color: var(--green); border-color: rgba(63,185,80,.45); }
   .sec-tag.err { color: var(--red); border-color: rgba(248,81,73,.45); }
-  .audit-list { max-height: 360px; overflow: auto; border: 1px solid var(--border); border-radius: 10px; padding: 4px 12px; }
-  .audit-row { display: flex; gap: 10px; padding: 7px 0; border-bottom: 1px dashed var(--border); font-size: 12px; align-items: baseline; flex-wrap: wrap; }
-  .audit-row:last-child { border-bottom: none; }
-  .audit-row .at { color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
-  .audit-row .ac { font-weight: 600; white-space: nowrap; }
-  .audit-row .ad { color: var(--muted); word-break: break-all; }
+  .log-tools { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px; }
+  .log-tools input { flex:1; min-width:150px; }
+  .log-list { flex:1; min-height:240px; max-height:420px; overflow:auto; border:1px solid var(--border); border-radius:10px; padding:4px 12px; }
+  .log-row { display:flex; align-items:center; gap:10px; padding:8px 0; border-bottom:1px dashed var(--border); }
+  .log-row:last-child { border-bottom:none; }
+  .log-row .grow { flex:1; min-width:0; }
+  .log-row .log-title { display:flex; align-items:center; gap:7px; flex-wrap:wrap; color:var(--text); font-size:13px; }
+  .log-row .log-title b { font-weight:600; }
+  .log-row .log-time { color:var(--muted); font-size:11.5px; font-variant-numeric:tabular-nums; }
+  .log-row .log-desc { margin-top:3px; color:var(--muted); font-size:12px; line-height:1.55; word-break:break-all; }
+  .log-row > button { flex:none; }
+  .log-empty { padding:12px 0; }
   /* ===== 云台方向按键 ===== */
   .ptz-pad { position: absolute; right: 10px; bottom: 10px; z-index: 5; display: flex; flex-direction: column; align-items: center; gap: 6px; user-select: none; -webkit-user-select: none; }
   .ptz-grid { display: grid; grid-template-columns: repeat(3, 27px); grid-template-rows: repeat(3, 27px); gap: 1px; padding: 7px; border-radius: 50%; background: rgba(10, 14, 20, .55); border: 1px solid rgba(255, 255, 255, .14); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); box-shadow: 0 4px 14px rgba(0, 0, 0, .35); }
@@ -309,9 +315,6 @@
   .st-account-form .sub-title { font-weight:600; font-size:13px; margin-bottom:10px; color:var(--text); }
   .st-account-form .form-row { margin-bottom:8px; }
   #user-list { border-top:1px dashed var(--border); padding-top:6px; }
-  #session-list { flex:1; min-height:120px; }
-  .audit-tools { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px; }
-  .audit-tools input { flex:1; min-width:170px; }
   .notify-type-label { color:var(--muted); font-size:12px; margin:2px 2px 8px; }
   .notify-type-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
   .notify-type-item { width:auto; display:flex; align-items:flex-start; gap:10px; background:var(--bg); border:1px solid var(--border); border-radius:11px; padding:12px 13px; cursor:pointer; transition:border-color .15s,background .15s,box-shadow .15s; }
@@ -760,11 +763,12 @@
                 <h3>登录会话</h3>
               </div>
               <p class="hint card-desc">列出当前保持登录的浏览器和安卓 App。发现陌生设备可单独下线；“下线其他设备”会保留当前设备。</p>
-              <div id="session-list" class="hint">加载中…</div>
-              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+              <div class="log-tools">
+                <input id="session-q" type="text" placeholder="搜索设备 / 账户 / IP" oninput="renderSessions()">
                 <button type="button" onclick="loadSessions()">刷新</button>
                 <button type="button" class="danger" onclick="revokeOtherSessions()">下线其他设备</button>
               </div>
+              <div id="session-list" class="log-list hint">加载中…</div>
             </div>
             <div class="panel" data-perm="settings">
               <div class="card-head">
@@ -772,11 +776,11 @@
                 <h3>操作审计</h3>
               </div>
               <p class="hint card-desc">记录登录、回放解锁、下载导出、云台操作、摄像头和设置修改，最多保留最近 10000 条。</p>
-              <div class="audit-tools">
+              <div class="log-tools">
                 <input id="audit-q" type="text" placeholder="搜索动作 / 详情 / 账户 / IP">
                 <button type="button" onclick="loadAudit()">查询</button>
               </div>
-              <div id="audit-list" class="audit-list hint">加载中…</div>
+              <div id="audit-list" class="log-list hint">加载中…</div>
             </div>
           </div>
         </section>
@@ -799,7 +803,7 @@
 <script>
 const $ = s => document.querySelector(s);
 const $$ = s => document.querySelectorAll(s);
-const state = { cams: [], editing: null, tab: 'cams', recCam: null, recDate: null, recItems: [], recIdx: -1, playUnlocked: false, recTimeline: null, tlSpan: 86400, tlStart: 0, tlUserAt: 0, tlDidPan: false, me: null, perms: new Set(), permDefs: [], users: [] };
+const state = { cams: [], editing: null, tab: 'cams', recCam: null, recDate: null, recItems: [], recIdx: -1, playUnlocked: false, recTimeline: null, tlSpan: 86400, tlStart: 0, tlUserAt: 0, tlDidPan: false, me: null, perms: new Set(), permDefs: [], users: [], sessions: null };
 function can(perm) { return state.perms.has(perm); }
 
 function esc(s) {
@@ -2573,19 +2577,31 @@ async function loadSessions() {
   if (!box) return;
   try {
     const r = await api('/api/auth/sessions');
-    const list = r.sessions || [];
-    if (!list.length) { box.innerHTML = '<span class="hint">暂无登录会话</span>'; return; }
-    box.innerHTML = list.map(x => `
-      <div class="sec-row">
+    state.sessions = r.sessions || [];
+    renderSessions();
+  } catch (e) { box.textContent = '加载失败：' + e.message; }
+}
+function renderSessions() {
+  const box = $('#session-list');
+  if (!box || !state.sessions) return;
+  const all = state.sessions;
+  if (!all.length) { box.innerHTML = '<div class="log-empty hint">暂无登录会话</div>'; return; }
+  const q = (($('#session-q') && $('#session-q').value) || '').trim().toLowerCase();
+  const list = q ? all.filter(x => `${x.label || ''} ${x.user || ''} ${x.ip || ''}`.toLowerCase().includes(q)) : all;
+  if (!list.length) { box.innerHTML = '<div class="log-empty hint">没有匹配的登录会话</div>'; return; }
+  box.innerHTML = list.map(x => `
+      <div class="log-row">
         <div class="grow">
-          <b>${esc(x.label || '浏览器/客户端')}</b>
-          <span class="sec-tag">${esc(x.user || 'admin')}</span>
-          ${x.current ? '<span class="sec-tag ok">当前设备</span>' : ''}
-          <div class="hint">IP ${esc(x.ip || '-')} ｜ 最近活跃 ${esc(fmtTime(x.last_seen))} ｜ 登录于 ${esc(fmtTime(x.created_at))}</div>
+          <div class="log-title">
+            <b>${esc(x.label || '浏览器/客户端')}</b>
+            <span class="sec-tag">${esc(x.user || 'admin')}</span>
+            ${x.current ? '<span class="sec-tag ok">当前设备</span>' : ''}
+            <span class="log-time">最近活跃 ${esc(fmtTime(x.last_seen))}</span>
+          </div>
+          <div class="log-desc">IP ${esc(x.ip || '-')} ｜ 登录于 ${esc(fmtTime(x.created_at))}</div>
         </div>
         ${x.current ? '' : `<button type="button" class="danger" onclick="revokeSession('${esc(x.id)}')">下线</button>`}
       </div>`).join('');
-  } catch (e) { box.textContent = '加载失败：' + e.message; }
 }
 async function revokeSession(id) {
   if (!confirm('确定下线该设备吗？')) return;
@@ -2611,13 +2627,17 @@ async function loadAudit() {
   try {
     const r = await api('/api/audit?limit=120' + (q ? '&q=' + encodeURIComponent(q) : ''));
     const logs = r.logs || [];
-    if (!logs.length) { box.innerHTML = '<div class="sec-row hint">暂无审计记录</div>'; return; }
+    if (!logs.length) { box.innerHTML = '<div class="log-empty hint">暂无审计记录</div>'; return; }
     box.innerHTML = logs.map(x => `
-      <div class="audit-row">
-        <span class="at">${esc(fmtTime(x.ts))}</span>
-        <span class="sec-tag ${x.ok ? 'ok' : 'err'}">${x.ok ? '成功' : '失败'}</span>
-        <span class="ac">${esc(x.action)}</span>
-        <span class="ad">[${esc(x.actor || 'admin')}] ${esc(x.detail || '')} · ${esc(x.ip || '-')} · ${esc(x.label || '')}</span>
+      <div class="log-row">
+        <div class="grow">
+          <div class="log-title">
+            <b>${esc(x.action)}</b>
+            <span class="sec-tag ${x.ok ? 'ok' : 'err'}">${x.ok ? '成功' : '失败'}</span>
+            <span class="log-time">${esc(fmtTime(x.ts))}</span>
+          </div>
+          <div class="log-desc">[${esc(x.actor || 'admin')}] ${esc(x.detail || '')} · ${esc(x.ip || '-')} · ${esc(x.label || '')}</div>
+        </div>
       </div>`).join('');
   } catch (e) { box.textContent = '加载失败：' + e.message; }
 }
