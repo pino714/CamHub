@@ -10,6 +10,7 @@ import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Matrix;
+import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -20,6 +21,7 @@ import android.provider.MediaStore;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.MotionEvent;
+import android.view.ScaleGestureDetector;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
@@ -53,6 +55,7 @@ import java.util.concurrent.Executors;
 /**
  * 单路实况页：默认竖屏不全屏，视频下方保留播放/暂停、声音、清晰度、全屏，
  * 并提供云台控制、截图、本地录制、画面翻转、镜头遮蔽（物理云台下转）。
+ * 画面支持双指缩放（1~4 倍），放大后单指拖动平移画面；未放大时拖动画面控制云台。
  */
 public class CameraLiveActivity extends AppCompatActivity {
 
@@ -63,6 +66,7 @@ public class CameraLiveActivity extends AppCompatActivity {
     private static final int RC_STORAGE = 4201;
     private static final int POLL_HIGH_MS = 160;
     private static final int POLL_LOW_MS = 300;
+    private static final float MAX_ZOOM = 4f;
 
     private static class Feature {
         View root;
@@ -107,6 +111,11 @@ public class CameraLiveActivity extends AppCompatActivity {
     private boolean pendingSnapshot = false;
     private boolean pendingRecord = false;
     private Bitmap lastBitmap;
+    private float zoomScale = 1f;
+    private float zoomTx = 0f;
+    private float zoomTy = 0f;
+    private ScaleGestureDetector zoomDetector;
+    private boolean multiTouchGesture = false;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ExecutorService io = Executors.newSingleThreadExecutor();
@@ -147,7 +156,10 @@ public class CameraLiveActivity extends AppCompatActivity {
                             if (destroyed || !polling || paused) return;
                             if (fbmp != null) {
                                 lastBitmap = fbmp;
-                                if (img != null) img.setImageBitmap(fbmp);
+                                if (img != null) {
+                                    img.setImageBitmap(fbmp);
+                                    applyZoomMatrix();
+                                }
                                 if (recorder != null) recorder.setLatestFrame(fbmp);
                                 if (tvState != null && lastBitmap != null) tvState.setVisibility(View.GONE);
                             } else if (lastBitmap == null && tvState != null) {
@@ -194,6 +206,14 @@ public class CameraLiveActivity extends AppCompatActivity {
         flipOn = prefs.getBoolean("live_flip_" + cameraId, false);
 
         img = findViewById(R.id.img_live);
+        img.setScaleType(ImageView.ScaleType.MATRIX);
+        img.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override
+            public void onLayoutChange(View v, int left, int top, int right, int bottom,
+                                       int oldLeft, int oldTop, int oldRight, int oldBottom) {
+                applyZoomMatrix();
+            }
+        });
         tvState = findViewById(R.id.tv_live_state);
         tvRecBadge = findViewById(R.id.tv_rec_badge);
         privacyOverlay = findViewById(R.id.privacy_overlay);
@@ -227,7 +247,7 @@ public class CameraLiveActivity extends AppCompatActivity {
         setupPtzControls();
         setupVideoTouch();
 
-        img.setRotation(flipOn ? 180f : 0f);
+        applyZoomMatrix();
         updatePauseUi();
         updateSoundUi();
         updateQualityUi();
@@ -502,24 +522,59 @@ public class CameraLiveActivity extends AppCompatActivity {
     private void setupVideoTouch() {
         if (img == null) return;
         final float dragThreshold = 44f * getResources().getDisplayMetrics().density;
+        zoomDetector = new ScaleGestureDetector(this, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            @Override
+            public boolean onScaleBegin(ScaleGestureDetector detector) {
+                multiTouchGesture = true;
+                return true;
+            }
+
+            @Override
+            public boolean onScale(ScaleGestureDetector detector) {
+                zoomTo(zoomScale * detector.getScaleFactor(), detector.getFocusX(), detector.getFocusY());
+                return true;
+            }
+        });
         img.setOnTouchListener(new View.OnTouchListener() {
-            float downX, downY;
+            float downX, downY, lastX, lastY;
             String lastDir = null;
             long lastSendAt = 0L;
 
             @Override
             public boolean onTouch(View v, MotionEvent event) {
-                if (!permPtz || privacyMasked) return false;
+                if (privacyMasked) return false;
+                zoomDetector.onTouchEvent(event);
                 switch (event.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
-                        downX = event.getX();
-                        downY = event.getY();
+                        downX = lastX = event.getX();
+                        downY = lastY = event.getY();
                         lastDir = null;
                         lastSendAt = 0L;
+                        multiTouchGesture = false;
+                        return true;
+                    case MotionEvent.ACTION_POINTER_DOWN:
+                        // 第二根手指按下：进入双指缩放，中止正在进行的云台拖动
+                        multiTouchGesture = true;
+                        if (lastDir != null) {
+                            sendPtz("stop", null, null);
+                            lastDir = null;
+                        }
                         return true;
                     case MotionEvent.ACTION_MOVE: {
-                        float dx = event.getX() - downX;
-                        float dy = event.getY() - downY;
+                        if (multiTouchGesture || event.getPointerCount() > 1) return true;
+                        float x = event.getX(), y = event.getY();
+                        if (zoomScale > 1.0005f) {
+                            // 放大后：单指拖动画面平移（受边界限制）
+                            panBy(x - lastX, y - lastY);
+                            lastX = x;
+                            lastY = y;
+                            return true;
+                        }
+                        lastX = x;
+                        lastY = y;
+                        if (!permPtz) return true;
+                        float dx = x - downX;
+                        float dy = y - downY;
                         float adx = Math.abs(dx), ady = Math.abs(dy);
                         if (adx < dragThreshold && ady < dragThreshold) return true;
                         String dir;
@@ -540,11 +595,66 @@ public class CameraLiveActivity extends AppCompatActivity {
                             sendPtz("stop", null, null);
                             lastDir = null;
                         }
+                        multiTouchGesture = false;
                         return true;
                 }
                 return true;
             }
         });
+    }
+
+    /** 按当前缩放/平移与 180° 翻转状态重建画面显示矩阵（基础为 fitCenter）。 */
+    private void applyZoomMatrix() {
+        if (img == null) return;
+        int vw = img.getWidth(), vh = img.getHeight();
+        Drawable d = img.getDrawable();
+        if (vw <= 0 || vh <= 0 || d == null) return;
+        int dw = d.getIntrinsicWidth(), dh = d.getIntrinsicHeight();
+        if (dw <= 0 || dh <= 0) return;
+        float fit = Math.min((float) vw / dw, (float) vh / dh);
+        float baseW = dw * fit, baseH = dh * fit;
+        if (zoomScale <= 1.0005f) zoomScale = 1f;
+        if (zoomScale > MAX_ZOOM) zoomScale = MAX_ZOOM;
+        float maxTx = Math.max(0f, (baseW * zoomScale - vw) / 2f);
+        float maxTy = Math.max(0f, (baseH * zoomScale - vh) / 2f);
+        if (zoomTx > maxTx) zoomTx = maxTx;
+        if (zoomTx < -maxTx) zoomTx = -maxTx;
+        if (zoomTy > maxTy) zoomTy = maxTy;
+        if (zoomTy < -maxTy) zoomTy = -maxTy;
+        if (zoomScale == 1f) {
+            zoomTx = 0f;
+            zoomTy = 0f;
+        }
+        float cx = vw / 2f, cy = vh / 2f;
+        Matrix m = new Matrix();
+        m.postScale(fit, fit);
+        m.postTranslate((vw - baseW) / 2f, (vh - baseH) / 2f);
+        m.postScale(zoomScale, zoomScale, cx, cy);
+        if (flipOn) m.postScale(-1f, -1f, cx, cy);
+        m.postTranslate(zoomTx, zoomTy);
+        img.setImageMatrix(m);
+    }
+
+    /** 以焦点 (fx, fy) 为中心缩放到目标倍数，并保持焦点下的画面内容不漂移。 */
+    private void zoomTo(float targetScale, float fx, float fy) {
+        if (img == null) return;
+        if (targetScale < 1f) targetScale = 1f;
+        if (targetScale > MAX_ZOOM) targetScale = MAX_ZOOM;
+        float k = targetScale / zoomScale;
+        if (Math.abs(k - 1f) < 0.0005f) return;
+        float cx = img.getWidth() / 2f, cy = img.getHeight() / 2f;
+        float dx = fx - cx, dy = fy - cy;
+        zoomTx = dx - k * (dx - zoomTx);
+        zoomTy = dy - k * (dy - zoomTy);
+        zoomScale = targetScale;
+        applyZoomMatrix();
+    }
+
+    /** 单指拖动画面：位移直接叠加到屏幕平移量，并由 applyZoomMatrix 限制在画面边界内。 */
+    private void panBy(float dx, float dy) {
+        zoomTx += dx;
+        zoomTy += dy;
+        applyZoomMatrix();
     }
 
     private void togglePause() {
@@ -610,7 +720,7 @@ public class CameraLiveActivity extends AppCompatActivity {
     private void toggleFlip() {
         flipOn = !flipOn;
         prefs.edit().putBoolean("live_flip_" + cameraId, flipOn).apply();
-        if (img != null) img.setRotation(flipOn ? 180f : 0f);
+        if (img != null) applyZoomMatrix();
         updateFlipUi();
         toast(flipOn ? "画面已翻转 180°（APP 实时画面、截图与本地录像同步生效）" : "画面已恢复原始方向");
     }
