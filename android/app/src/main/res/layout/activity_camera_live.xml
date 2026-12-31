@@ -505,7 +505,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:gravity="center"
-                    android:text="云台方向键每次转动一小步 · 可在画面上拖动云台"
+                    android:text="双指缩放画面，放大后单指拖动画 · 未放大时拖动控制云台"
                     android:textColor="#66707E"
                     android:textSize="11sp" />
             </LinearLayout>
