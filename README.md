@@ -8,7 +8,7 @@ CamHub 是一套自托管的局域网摄像头集中管理系统：**服务端**
 
 最新 APK 与源码包请前往 [Releases](https://github.com/pino714/CamHub/releases) 下载。
 
-- 当前服务端源码版本：**v1.13.0**；Android 客户端源码版本：**v1.7.2**（Android 7.0 及以上）。
+- 当前服务端源码版本：**v1.13.0**；Android 客户端源码版本：**v1.7.3**（Android 7.0 及以上）。
 - 安装后填写服务端地址（如 `http://192.168.1.100:5050`）即可登录。
 - 也可以从 `android/` 目录按源码构建 APK，步骤见[下载与构建 Android 客户端](#下载与构建-android-客户端)。
 
